@@ -154,6 +154,11 @@ func (c *Client) Delete(ctx context.Context, calendarID, eventID string) error {
 		return fmt.Errorf("%w: calendar id and event id required", ErrInvalidEvent)
 	}
 	if err := c.svc.Events.Delete(calendarID, eventID).Context(ctx).Do(); err != nil {
+		var apiErr *googleapi.Error
+		if errors.As(err, &apiErr) &&
+			(apiErr.Code == http.StatusGone || apiErr.Code == http.StatusNotFound) {
+			return nil
+		}
 		return wrapAPIError("events delete", err)
 	}
 	return nil

@@ -31,6 +31,7 @@ type Source interface {
 type OpQueue interface {
 	PendingOps(ctx context.Context) ([]model.PendingOp, error)
 	DeletePendingOp(ctx context.Context, id int64) error
+	RemapPendingEventID(ctx context.Context, calendarID, oldID, newID string) error
 }
 
 type Writer interface {
@@ -151,6 +152,7 @@ func (e *Engine) applyPendingOp(
 		if err := e.cache.UpsertEvents(ctx, []model.Event{created}); err != nil {
 			return fmt.Errorf("reconcile created event: %w", err)
 		}
+		_ = e.queue.RemapPendingEventID(ctx, op.CalendarID, op.EventID, created.ID)
 		remapped[op.CalendarID+"/"+op.EventID] = created.ID
 	case model.OpUpdate:
 		saved, err := e.writer.Patch(ctx, ev)

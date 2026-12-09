@@ -261,6 +261,30 @@ func TestWriteOperations(t *testing.T) {
 	}
 }
 
+func TestDeleteTreats404And410AsSuccess(t *testing.T) {
+	for _, code := range []int{http.StatusNotFound, http.StatusGone} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":{"code":410,"message":"Resource has been deleted"}}`))
+		}))
+		client, err := newWithOptions(
+			context.Background(),
+			option.WithHTTPClient(srv.Client()),
+			option.WithEndpoint(srv.URL),
+		)
+		if err != nil {
+			srv.Close()
+			t.Fatalf("new client: %v", err)
+		}
+		if err := client.Delete(context.Background(), "primary", "ev-gone"); err != nil {
+			srv.Close()
+			t.Fatalf("Delete() with status %d returned err = %v, want nil", code, err)
+		}
+		srv.Close()
+	}
+}
+
 const fullSyncResponseJSON = `{
 	"timeZone": "America/New_York",
 	"nextSyncToken": "sync-1",

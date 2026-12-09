@@ -302,6 +302,18 @@ func (q *fakeQueue) DeletePendingOp(ctx context.Context, id int64) error {
 	return nil
 }
 
+func (q *fakeQueue) RemapPendingEventID(
+	ctx context.Context,
+	calendarID, oldID, newID string,
+) error {
+	for i := range q.ops {
+		if q.ops[i].CalendarID == calendarID && q.ops[i].EventID == oldID {
+			q.ops[i].EventID = newID
+		}
+	}
+	return nil
+}
+
 type fakeWriter struct {
 	inserted []model.Event
 	patched  []model.Event

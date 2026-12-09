@@ -765,7 +765,8 @@ func (a *App) renderStatusBar() string {
 	var right string
 	switch {
 	case a.errMsg != "":
-		right = a.styles.statusError.Render("ERR: " + a.errMsg)
+		maxErr := maxInt(a.width-18, 24)
+		right = a.styles.statusError.Render("ERR: " + truncateRunes(a.errMsg, maxErr))
 	case a.statusMsg != "":
 		right = a.styles.statusSync.Render(a.statusMsg)
 	case a.syncing:

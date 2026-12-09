@@ -70,3 +70,20 @@ type SyncState struct {
 	WindowTo   time.Time
 	SyncedAt   time.Time
 }
+
+type OpKind string
+
+const (
+	OpCreate OpKind = "create"
+	OpUpdate OpKind = "update"
+	OpDelete OpKind = "delete"
+)
+
+type PendingOp struct {
+	ID         int64
+	Kind       OpKind
+	CalendarID string
+	EventID    string
+	Event      Event
+	CreatedAt  time.Time
+}

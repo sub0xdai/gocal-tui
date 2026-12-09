@@ -292,3 +292,36 @@ func TestInstallCredentials(t *testing.T) {
 		t.Fatal("expected error for invalid credentials JSON")
 	}
 }
+
+func TestEmbeddedCredentialsFallbackAndOverride(t *testing.T) {
+	origID, origSecret := defaultClientID, defaultClientSecret
+	t.Cleanup(func() {
+		defaultClientID = origID
+		defaultClientSecret = origSecret
+	})
+
+	defaultClientID = "embedded-id.apps.googleusercontent.com"
+	defaultClientSecret = "embedded-secret"
+
+	dir := t.TempDir()
+	missingPath := filepath.Join(dir, "missing.json")
+	cfg, err := loadConfig(missingPath)
+	if err != nil {
+		t.Fatalf("loadConfig fallback: %v", err)
+	}
+	if cfg.ClientID != defaultClientID || cfg.ClientSecret != defaultClientSecret {
+		t.Fatalf("got embedded (%q, %q)", cfg.ClientID, cfg.ClientSecret)
+	}
+
+	overridePath := filepath.Join(dir, "credentials.json")
+	if err := os.WriteFile(overridePath, []byte(testCredentialsJSON), 0o600); err != nil {
+		t.Fatalf("write override: %v", err)
+	}
+	cfg, err = loadConfig(overridePath)
+	if err != nil {
+		t.Fatalf("loadConfig override: %v", err)
+	}
+	if cfg.ClientID != "test-client-id.apps.googleusercontent.com" {
+		t.Fatalf("expected credentials.json override, got %q", cfg.ClientID)
+	}
+}

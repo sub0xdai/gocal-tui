@@ -1,8 +1,8 @@
 # gocal-tui
 
-A fast, local-first terminal calendar and CLI for Google Calendar written in Go.
+A fast, standalone local-first terminal calendar and CLI written in Go, with optional Google Calendar sync.
 
-Reads from a local SQLite cache on startup, syncs incrementally in the background using Google Calendar `syncToken`s, and compiles to a single zero-CGO binary.
+Works 100% locally out of the box backed by SQLite, compiles to a single zero-CGO binary, and syncs incrementally with Google Calendar whenever you choose to connect an account.
 
 ## Build
 
@@ -12,13 +12,26 @@ Requires Go 1.23+.
 go build -o bin/gocal-tui ./cmd/gocal-tui
 ```
 
+For distribution builds with embedded Google Desktop OAuth credentials (so end users do not need a `credentials.json` file):
+
+```sh
+go build -ldflags \
+  "-X github.com/sub0xdai/gocal-tui/internal/auth.defaultClientID=<CLIENT_ID> \
+   -X github.com/sub0xdai/gocal-tui/internal/auth.defaultClientSecret=<CLIENT_SECRET>" \
+  -o bin/gocal-tui ./cmd/gocal-tui
+```
+
+If `~/.config/gocal-tui/credentials.json` (or `GOCAL_CREDENTIALS_PATH`) is present at runtime, it overrides the embedded credentials.
+
 Optionally install it to your `PATH`:
 
 ```sh
 go install ./cmd/gocal-tui
 ```
 
-## Google OAuth Setup
+## Optional: Google Calendar Sync
+
+`gocal-tui` works out of the box as a standalone local calendar with zero setup. To connect Google Calendar sync:
 
 1. Open the Google Cloud Console and enable the **Google Calendar API**.
 2. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**.
@@ -70,7 +83,7 @@ Supported date arguments for `agenda`: `today`, `tomorrow`, `+Nd` (e.g. `+14d`),
 
 ## Interactive TUI
 
-Launching `gocal-tui` opens immediately from the local SQLite cache and runs a non-blocking background sync. If you are offline or unauthenticated, the TUI still opens in read-only cache mode.
+Launching `gocal-tui` opens immediately from the local SQLite database and runs a non-blocking background sync. If you are offline or unauthenticated, you can still create (`n`), edit (`e`), and delete (`d`) events locally — changes are saved immediately to SQLite and queued in `pending_ops`, showing `<N> pending` in the status bar until the next sync flushes them to Google Calendar.
 
 ### Keybindings
 

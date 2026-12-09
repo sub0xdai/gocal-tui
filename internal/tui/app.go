@@ -18,9 +18,12 @@ var ErrOffline = errors.New("tui: offline write unavailable")
 
 type Cache interface {
 	Calendars(ctx context.Context) ([]model.Calendar, error)
+	UpsertCalendars(ctx context.Context, calendars []model.Calendar) error
 	Events(ctx context.Context, from, to time.Time) ([]model.Event, error)
 	UpsertEvents(ctx context.Context, events []model.Event) error
 	DeleteEvent(ctx context.Context, calendarID, eventID string) error
+	EnqueueOp(ctx context.Context, op model.PendingOp) (int64, error)
+	PendingOpCount(ctx context.Context) (int, error)
 }
 
 type Syncer interface {
@@ -91,6 +94,7 @@ type App struct {
 	modal        modalState
 	syncing      bool
 	lastSync     time.Time
+	pendingCount int
 	statusMsg    string
 	errMsg       string
 	tempSeq      int
@@ -237,6 +241,7 @@ func (a *App) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	a.errMsg = ""
+	a.statusMsg = ""
 	switch msg.String() {
 	case "q":
 		return a, tea.Quit
@@ -281,13 +286,13 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
-	if a.writer == nil {
-		a.errMsg = ErrOffline.Error()
-		return a, nil
-	}
 	a.errMsg = ""
 	switch key {
 	case "a":
+		if a.writer == nil {
+			a.modal = openCreateModal(a.anchor, a.width)
+			return a, nil
+		}
 		a.modal = openQuickAddModal(a.width)
 	case "n":
 		a.modal = openCreateModal(a.anchor, a.width)
@@ -362,11 +367,26 @@ func (a *App) submitCreate() (tea.Model, tea.Cmd) {
 	a.modal = modalState{}
 
 	if a.cache != nil {
+		if err := a.ensureLocalCalendar(calID); err != nil {
+			a.errMsg = err.Error()
+			return a, nil
+		}
 		if err := a.cache.UpsertEvents(a.ctx, []model.Event{ev}); err != nil {
 			a.errMsg = err.Error()
 			return a, nil
 		}
+		if a.writer == nil {
+			if err := a.enqueueLocalOp(model.OpCreate, ev); err != nil {
+				a.errMsg = err.Error()
+				return a, nil
+			}
+			a.reloadFromCache()
+			return a, nil
+		}
 		a.reloadFromCache()
+	}
+	if a.writer == nil {
+		return a, nil
 	}
 	a.statusMsg = "saving..."
 	return a, a.insertCmd(tempID, ev)
@@ -386,7 +406,18 @@ func (a *App) submitEdit() (tea.Model, tea.Cmd) {
 			a.errMsg = err.Error()
 			return a, nil
 		}
+		if a.writer == nil {
+			if err := a.enqueueLocalOp(model.OpUpdate, updated); err != nil {
+				a.errMsg = err.Error()
+				return a, nil
+			}
+			a.reloadFromCache()
+			return a, nil
+		}
 		a.reloadFromCache()
+	}
+	if a.writer == nil {
+		return a, nil
 	}
 	a.statusMsg = "updating..."
 	return a, a.patchCmd(prev, updated)
@@ -401,15 +432,52 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 			a.errMsg = err.Error()
 			return a, nil
 		}
+		if a.writer == nil {
+			if err := a.enqueueLocalOp(model.OpDelete, prev); err != nil {
+				a.errMsg = err.Error()
+				return a, nil
+			}
+			a.reloadFromCache()
+			return a, nil
+		}
 		a.reloadFromCache()
+	}
+	if a.writer == nil {
+		return a, nil
 	}
 	a.statusMsg = "deleting..."
 	return a, a.deleteCmd(prev)
 }
 
+func (a *App) ensureLocalCalendar(calendarID string) error {
+	for _, c := range a.calendars {
+		if c.ID == calendarID {
+			return nil
+		}
+	}
+	return a.cache.UpsertCalendars(a.ctx, []model.Calendar{{
+		ID:       calendarID,
+		Summary:  calendarID,
+		Primary:  calendarID == "primary",
+		Selected: true,
+	}})
+}
+
+func (a *App) enqueueLocalOp(kind model.OpKind, ev model.Event) error {
+	_, err := a.cache.EnqueueOp(a.ctx, model.PendingOp{
+		Kind:       kind,
+		CalendarID: ev.CalendarID,
+		EventID:    ev.ID,
+		Event:      ev,
+		CreatedAt:  a.now().UTC(),
+	})
+	return err
+}
+
 func (a *App) triggerSync() (tea.Model, tea.Cmd) {
 	if a.syncer == nil {
-		a.errMsg = ErrOffline.Error()
+		a.reloadFromCache()
+		a.statusMsg = "local mode (connect Google with 'gocal-tui auth')"
 		return a, nil
 	}
 	a.syncing = true
@@ -582,6 +650,9 @@ func (a *App) reloadFromCache() {
 	}
 	sortEvents(evs)
 	a.events = evs
+	if count, err := a.cache.PendingOpCount(a.ctx); err == nil {
+		a.pendingCount = count
+	}
 	a.rebuildVisible()
 }
 
@@ -702,9 +773,13 @@ func (a *App) renderStatusBar() string {
 	case !a.lastSync.IsZero():
 		right = a.styles.statusSync.Render("synced " + a.lastSync.In(time.Local).Format("15:04:05"))
 	case a.syncer == nil:
-		right = a.styles.itemMuted.Render("offline (run 'gocal-tui auth')")
+		right = a.styles.itemMuted.Render("local")
 	default:
 		right = a.styles.itemMuted.Render("ready")
+	}
+	if a.syncer != nil && a.pendingCount > 0 {
+		badge := a.styles.statusSync.Render(fmt.Sprintf("%d pending", a.pendingCount))
+		right = badge + "  " + right
 	}
 
 	avail := maxInt(a.width-lipgloss.Width(right)-4, 0)

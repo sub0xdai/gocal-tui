@@ -306,3 +306,65 @@ func TestSyncStateRoundTrip(t *testing.T) {
 		t.Fatalf("got updated sync state %+v, want %+v", got, second)
 	}
 }
+
+func TestPendingOpsQueue(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+
+	n, err := cache.PendingOpCount(ctx)
+	if err != nil || n != 0 {
+		t.Fatalf("initial count = %d, err = %v", n, err)
+	}
+
+	ev := model.Event{
+		CalendarID: "primary",
+		ID:         "local-1",
+		Summary:    "Offline Meeting",
+		Kind:       model.Timed,
+		Start:      time.Date(2026, 6, 10, 9, 0, 0, 0, time.UTC),
+		End:        time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC),
+		Status:     model.Confirmed,
+	}
+	id1, err := cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpCreate,
+		CalendarID: "primary",
+		EventID:    "local-1",
+		Event:      ev,
+		CreatedAt:  time.Date(2026, 6, 10, 8, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("enqueue 1: %v", err)
+	}
+	id2, err := cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpDelete,
+		CalendarID: "primary",
+		EventID:    "ev-old",
+		CreatedAt:  time.Date(2026, 6, 10, 8, 1, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("enqueue 2: %v", err)
+	}
+
+	n, err = cache.PendingOpCount(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("count = %d, err = %v, want 2", n, err)
+	}
+	ops, err := cache.PendingOps(ctx)
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("ops = %d, err = %v", len(ops), err)
+	}
+	if ops[0].ID != id1 || ops[0].Kind != model.OpCreate || ops[0].Event.Summary != "Offline Meeting" {
+		t.Fatalf("unexpected first op: %+v", ops[0])
+	}
+	if ops[1].ID != id2 || ops[1].Kind != model.OpDelete || ops[1].EventID != "ev-old" {
+		t.Fatalf("unexpected second op: %+v", ops[1])
+	}
+
+	if err := cache.DeletePendingOp(ctx, id1); err != nil {
+		t.Fatalf("delete op 1: %v", err)
+	}
+	n, err = cache.PendingOpCount(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("count after delete = %d, err = %v, want 1", n, err)
+	}
+}

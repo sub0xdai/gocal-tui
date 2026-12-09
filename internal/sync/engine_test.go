@@ -282,3 +282,117 @@ func TestFullIgnoresExistingTokenAndSkipsUnselected(t *testing.T) {
 		t.Fatalf("final token = %q, want full-tok", cache.syncStates["primary"].Token)
 	}
 }
+
+type fakeQueue struct {
+	ops []model.PendingOp
+}
+
+func (q *fakeQueue) PendingOps(ctx context.Context) ([]model.PendingOp, error) {
+	return append([]model.PendingOp(nil), q.ops...), nil
+}
+
+func (q *fakeQueue) DeletePendingOp(ctx context.Context, id int64) error {
+	out := q.ops[:0]
+	for _, op := range q.ops {
+		if op.ID != id {
+			out = append(out, op)
+		}
+	}
+	q.ops = out
+	return nil
+}
+
+type fakeWriter struct {
+	inserted []model.Event
+	patched  []model.Event
+	deleted  []string
+}
+
+func (w *fakeWriter) Insert(ctx context.Context, ev model.Event) (model.Event, error) {
+	w.inserted = append(w.inserted, ev)
+	ev.ID = "srv-created-1"
+	return ev, nil
+}
+
+func (w *fakeWriter) Patch(ctx context.Context, ev model.Event) (model.Event, error) {
+	w.patched = append(w.patched, ev)
+	return ev, nil
+}
+
+func (w *fakeWriter) Delete(ctx context.Context, calendarID, eventID string) error {
+	w.deleted = append(w.deleted, calendarID+"/"+eventID)
+	return nil
+}
+
+func TestSyncFlushesPendingQueueWithTempIDRemap(t *testing.T) {
+	now := time.Date(2026, 6, 18, 10, 0, 0, 0, time.UTC)
+	cache := newFakeCache()
+	cache.events["primary/local-1"] = model.Event{
+		CalendarID: "primary",
+		ID:         "local-1",
+		Summary:    "Draft",
+		Status:     model.Confirmed,
+	}
+	queue := &fakeQueue{
+		ops: []model.PendingOp{
+			{
+				ID:         1,
+				Kind:       model.OpCreate,
+				CalendarID: "primary",
+				EventID:    "local-1",
+				Event:      cache.events["primary/local-1"],
+			},
+			{
+				ID:         2,
+				Kind:       model.OpUpdate,
+				CalendarID: "primary",
+				EventID:    "local-1",
+				Event: model.Event{
+					CalendarID: "primary",
+					ID:         "local-1",
+					Summary:    "Draft v2",
+					Status:     model.Confirmed,
+				},
+			},
+			{
+				ID:         3,
+				Kind:       model.OpDelete,
+				CalendarID: "primary",
+				EventID:    "old-ev",
+			},
+		},
+	}
+	writer := &fakeWriter{}
+	source := &fakeSource{
+		calendars: []model.Calendar{
+			{ID: "primary", Summary: "Primary", Primary: true, Selected: true},
+		},
+		handler: func(q model.EventQuery) (model.EventPage, error) {
+			return model.EventPage{NextSyncToken: "tok-after-flush"}, nil
+		},
+	}
+
+	engine := New(cache, source).WithNow(func() time.Time { return now }).WithQueue(queue, writer)
+	res, err := engine.Sync(context.Background())
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if res.Flushed != 3 {
+		t.Fatalf("flushed = %d, want 3", res.Flushed)
+	}
+	if len(queue.ops) != 0 {
+		t.Fatalf("expected empty queue, got %d", len(queue.ops))
+	}
+	if len(writer.patched) != 1 || writer.patched[0].ID != "srv-created-1" {
+		t.Fatalf("expected update to use remapped server ID, got %+v", writer.patched)
+	}
+	if len(writer.deleted) != 1 || writer.deleted[0] != "primary/old-ev" {
+		t.Fatalf("unexpected deletes: %+v", writer.deleted)
+	}
+	if _, ok := cache.events["primary/local-1"]; ok {
+		t.Fatal("expected temp event removed from cache")
+	}
+	if got := cache.events["primary/srv-created-1"]; got.Summary != "Draft v2" {
+		t.Fatalf("expected reconciled server event Draft v2, got %+v", got)
+	}
+}

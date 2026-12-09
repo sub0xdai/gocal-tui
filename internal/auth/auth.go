@@ -25,6 +25,9 @@ import (
 )
 
 var (
+	defaultClientID     string
+	defaultClientSecret string
+
 	ErrCredentialsMissing = errors.New("auth: credentials file missing")
 	ErrTokenMissing       = errors.New("auth: token file missing")
 	ErrInvalidState       = errors.New("auth: invalid oauth state")
@@ -209,6 +212,9 @@ func loadConfig(path string) (*oauth2.Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if cfg, ok := embeddedConfig(); ok {
+				return cfg, nil
+			}
 			return nil, fmt.Errorf("%w: %s", ErrCredentialsMissing, path)
 		}
 		return nil, fmt.Errorf("read credentials: %w", err)
@@ -218,6 +224,19 @@ func loadConfig(path string) (*oauth2.Config, error) {
 		return nil, fmt.Errorf("parse credentials: %w", err)
 	}
 	return cfg, nil
+}
+
+func embeddedConfig() (*oauth2.Config, bool) {
+	id := strings.TrimSpace(defaultClientID)
+	if id == "" {
+		return nil, false
+	}
+	return &oauth2.Config{
+		ClientID:     id,
+		ClientSecret: strings.TrimSpace(defaultClientSecret),
+		Endpoint:     google.Endpoint,
+		Scopes:       []string{calendar.CalendarScope},
+	}, true
 }
 
 func loadToken(path string) (*oauth2.Token, error) {

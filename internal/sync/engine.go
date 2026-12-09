@@ -28,10 +28,22 @@ type Source interface {
 	Events(ctx context.Context, query model.EventQuery) (model.EventPage, error)
 }
 
+type OpQueue interface {
+	PendingOps(ctx context.Context) ([]model.PendingOp, error)
+	DeletePendingOp(ctx context.Context, id int64) error
+}
+
+type Writer interface {
+	Insert(ctx context.Context, event model.Event) (model.Event, error)
+	Patch(ctx context.Context, event model.Event) (model.Event, error)
+	Delete(ctx context.Context, calendarID, eventID string) error
+}
+
 type Result struct {
 	Calendars  int
 	Events     int
 	Deleted    int
+	Flushed    int
 	Full       bool
 	FinishedAt time.Time
 }
@@ -39,6 +51,8 @@ type Result struct {
 type Engine struct {
 	cache  Cache
 	source Source
+	queue  OpQueue
+	writer Writer
 	now    func() time.Time
 }
 
@@ -53,6 +67,12 @@ func (e *Engine) WithNow(fn func() time.Time) *Engine {
 	return e
 }
 
+func (e *Engine) WithQueue(queue OpQueue, writer Writer) *Engine {
+	e.queue = queue
+	e.writer = writer
+	return e
+}
+
 func (e *Engine) Sync(ctx context.Context) (Result, error) {
 	return e.run(ctx, false)
 }
@@ -62,6 +82,11 @@ func (e *Engine) Full(ctx context.Context) (Result, error) {
 }
 
 func (e *Engine) run(ctx context.Context, forceFull bool) (Result, error) {
+	result := Result{}
+	if err := e.flushPending(ctx, &result); err != nil {
+		return result, err
+	}
+
 	calendars, err := e.source.Calendars(ctx)
 	if err != nil {
 		return Result{}, fmt.Errorf("fetch calendars: %w", err)
@@ -70,7 +95,7 @@ func (e *Engine) run(ctx context.Context, forceFull bool) (Result, error) {
 		return Result{}, fmt.Errorf("upsert calendars: %w", err)
 	}
 
-	result := Result{Calendars: len(calendars)}
+	result.Calendars = len(calendars)
 	for _, cal := range calendars {
 		if !cal.Selected {
 			continue
@@ -81,6 +106,66 @@ func (e *Engine) run(ctx context.Context, forceFull bool) (Result, error) {
 	}
 	result.FinishedAt = e.now()
 	return result, nil
+}
+
+func (e *Engine) flushPending(ctx context.Context, result *Result) error {
+	if e.queue == nil || e.writer == nil {
+		return nil
+	}
+	ops, err := e.queue.PendingOps(ctx)
+	if err != nil {
+		return fmt.Errorf("read pending ops: %w", err)
+	}
+	remapped := make(map[string]string)
+	for _, op := range ops {
+		if err := e.applyPendingOp(ctx, op, remapped); err != nil {
+			return err
+		}
+		if err := e.queue.DeletePendingOp(ctx, op.ID); err != nil {
+			return fmt.Errorf("delete pending op %d: %w", op.ID, err)
+		}
+		result.Flushed++
+	}
+	return nil
+}
+
+func (e *Engine) applyPendingOp(
+	ctx context.Context,
+	op model.PendingOp,
+	remapped map[string]string,
+) error {
+	evID := op.EventID
+	if mapped, ok := remapped[op.CalendarID+"/"+evID]; ok {
+		evID = mapped
+	}
+	ev := op.Event
+	ev.ID = evID
+
+	switch op.Kind {
+	case model.OpCreate:
+		created, err := e.writer.Insert(ctx, ev)
+		if err != nil {
+			return fmt.Errorf("flush create %s: %w", op.EventID, err)
+		}
+		_ = e.cache.DeleteEvent(ctx, op.CalendarID, op.EventID)
+		if err := e.cache.UpsertEvents(ctx, []model.Event{created}); err != nil {
+			return fmt.Errorf("reconcile created event: %w", err)
+		}
+		remapped[op.CalendarID+"/"+op.EventID] = created.ID
+	case model.OpUpdate:
+		saved, err := e.writer.Patch(ctx, ev)
+		if err != nil {
+			return fmt.Errorf("flush update %s: %w", evID, err)
+		}
+		if err := e.cache.UpsertEvents(ctx, []model.Event{saved}); err != nil {
+			return fmt.Errorf("reconcile updated event: %w", err)
+		}
+	case model.OpDelete:
+		if err := e.writer.Delete(ctx, op.CalendarID, evID); err != nil {
+			return fmt.Errorf("flush delete %s: %w", evID, err)
+		}
+	}
+	return nil
 }
 
 func (e *Engine) syncCalendar(

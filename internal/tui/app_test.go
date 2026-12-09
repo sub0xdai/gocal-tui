@@ -15,6 +15,8 @@ import (
 type fakeCache struct {
 	calendars []model.Calendar
 	events    map[string]model.Event
+	ops       []model.PendingOp
+	nextOpID  int64
 }
 
 func newFakeCache(cals []model.Calendar, evs []model.Event) *fakeCache {
@@ -27,6 +29,23 @@ func newFakeCache(cals []model.Calendar, evs []model.Event) *fakeCache {
 
 func (f *fakeCache) Calendars(ctx context.Context) ([]model.Calendar, error) {
 	return append([]model.Calendar(nil), f.calendars...), nil
+}
+
+func (f *fakeCache) UpsertCalendars(ctx context.Context, calendars []model.Calendar) error {
+	for _, c := range calendars {
+		found := false
+		for i := range f.calendars {
+			if f.calendars[i].ID == c.ID {
+				f.calendars[i] = c
+				found = true
+				break
+			}
+		}
+		if !found {
+			f.calendars = append(f.calendars, c)
+		}
+	}
+	return nil
 }
 
 func (f *fakeCache) Events(ctx context.Context, from, to time.Time) ([]model.Event, error) {
@@ -50,6 +69,17 @@ func (f *fakeCache) UpsertEvents(ctx context.Context, events []model.Event) erro
 func (f *fakeCache) DeleteEvent(ctx context.Context, calendarID, eventID string) error {
 	delete(f.events, calendarID+"/"+eventID)
 	return nil
+}
+
+func (f *fakeCache) EnqueueOp(ctx context.Context, op model.PendingOp) (int64, error) {
+	f.nextOpID++
+	op.ID = f.nextOpID
+	f.ops = append(f.ops, op)
+	return op.ID, nil
+}
+
+func (f *fakeCache) PendingOpCount(ctx context.Context) (int, error) {
+	return len(f.ops), nil
 }
 
 type fakeSyncer struct {
@@ -303,13 +333,14 @@ func TestManualRefreshAndErrorSurfacing(t *testing.T) {
 		t.Fatal("expected sync error in status bar")
 	}
 
-	app.Update(keyPress("a"))
-	if !strings.Contains(app.errMsg, ErrOffline.Error()) {
-		t.Fatalf("expected ErrOffline when writer is nil, got %q", app.errMsg)
-	}
 	app.Update(keyPress("2"))
 	if app.errMsg != "" {
 		t.Fatalf("expected error cleared on next keypress, got %q", app.errMsg)
+	}
+
+	app.Update(keyPress("a"))
+	if app.modal.kind != modalCreate {
+		t.Fatalf("expected 'a' to open create modal in local mode, got %v", app.modal.kind)
 	}
 }
 
@@ -505,5 +536,45 @@ func TestMouseSupport(t *testing.T) {
 	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 	if app.modal.focus != 0 {
 		t.Fatalf("expected wheel up in modal to focus field 0, got %d", app.modal.focus)
+	}
+}
+
+func TestOfflineLocalFirstWritesAndPendingCounter(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cache := newFakeCache(nil, nil)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now })
+
+	app.Update(keyPress("n"))
+	if app.modal.kind != modalCreate {
+		t.Fatalf("expected create modal offline, got kind=%v err=%q", app.modal.kind, app.errMsg)
+	}
+	typeString(app, "Offline Event")
+	app.Update(keyPress("enter"))
+
+	if len(cache.events) != 1 || len(cache.ops) != 1 || cache.ops[0].Kind != model.OpCreate {
+		t.Fatalf("expected 1 local event and 1 create op, got events=%d ops=%d",
+			len(cache.events), len(cache.ops))
+	}
+	if app.pendingCount != 1 || !strings.Contains(app.View().Content, "local") {
+		t.Fatalf("expected 'local' status in local-only mode, count=%d", app.pendingCount)
+	}
+
+	app.Update(keyPress("e"))
+	typeString(app, " Edited")
+	app.Update(keyPress("enter"))
+	if app.pendingCount != 2 {
+		t.Fatalf("expected pendingCount=2 after local edit, got %d", app.pendingCount)
+	}
+
+	app.syncer = &fakeSyncer{}
+	if !strings.Contains(app.View().Content, "2 pending") {
+		t.Fatal("expected '2 pending' in status bar when syncer is attached")
+	}
+
+	app.Update(keyPress("d"))
+	app.Update(keyPress("y"))
+	if len(cache.events) != 0 || app.pendingCount != 3 {
+		t.Fatalf("expected 0 events and 3 pending after local delete, got %d / %d",
+			len(cache.events), app.pendingCount)
 	}
 }

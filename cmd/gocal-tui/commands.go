@@ -27,16 +27,13 @@ func runTUI(ctx context.Context) error {
 		return err
 	}
 	defer cache.Close()
+	if err := ensureDefaultCalendar(ctx, cache); err != nil {
+		return err
+	}
 	var syncer tui.Syncer
 	var writer tui.Writer
-	client, err := newGCalClient(ctx, paths)
-	if errors.Is(err, auth.ErrTokenMissing) {
-		if loginErr := auth.Login(ctx, paths, auth.LoginOptions{}); loginErr == nil {
-			client, err = newGCalClient(ctx, paths)
-		}
-	}
-	if err == nil {
-		syncer = sync.New(cache, client)
+	if client, err := newGCalClient(ctx, paths); err == nil {
+		syncer = sync.New(cache, client).WithQueue(cache, client)
 		writer = client
 	}
 	return tui.Run(ctx, cache, syncer, writer)
@@ -119,6 +116,9 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 			defer cache.Close()
+			if err := ensureDefaultCalendar(cmd.Context(), cache); err != nil {
+				return err
+			}
 			calendars, err := cache.Calendars(cmd.Context())
 			if err != nil {
 				return err
@@ -195,7 +195,7 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			engine := sync.New(cache, client)
+			engine := sync.New(cache, client).WithQueue(cache, client)
 			var res sync.Result
 			if full {
 				res, err = engine.Full(cmd.Context())
@@ -207,10 +207,11 @@ func newSyncCmd() *cobra.Command {
 			}
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"synced %d calendars, %d events (%d deleted)\n",
+				"synced %d calendars, %d events (%d deleted, %d flushed)\n",
 				res.Calendars,
 				res.Events,
 				res.Deleted,
+				res.Flushed,
 			)
 			return err
 		},
@@ -263,7 +264,7 @@ func maybeSyncIfStale(
 	if err != nil {
 		return
 	}
-	_, _ = sync.New(cache, client).Sync(ctx)
+	_, _ = sync.New(cache, client).WithQueue(cache, client).Sync(ctx)
 }
 
 func isCacheStale(ctx context.Context, cache *store.Store, now time.Time) bool {
@@ -284,6 +285,19 @@ func isCacheStale(ctx context.Context, cache *store.Store, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+func ensureDefaultCalendar(ctx context.Context, cache *store.Store) error {
+	calendars, err := cache.Calendars(ctx)
+	if err != nil || len(calendars) > 0 {
+		return err
+	}
+	return cache.UpsertCalendars(ctx, []model.Calendar{{
+		ID:       "primary",
+		Summary:  "Personal",
+		Primary:  true,
+		Selected: true,
+	}})
 }
 
 func ensureCalendarRow(ctx context.Context, cache *store.Store, calendarID string) error {

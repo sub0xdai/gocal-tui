@@ -4,6 +4,7 @@ import "fmt"
 
 var migrations = []string{
 	schemaV1,
+	schemaV2,
 }
 
 const schemaV1 = `
@@ -45,6 +46,19 @@ CREATE TABLE sync_state (
 	window_to   INTEGER NOT NULL,
 	synced_at   INTEGER NOT NULL
 );
+`
+
+const schemaV2 = `
+CREATE TABLE pending_ops (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	kind        TEXT NOT NULL CHECK (kind IN ('create', 'update', 'delete')),
+	calendar_id TEXT NOT NULL,
+	event_id    TEXT NOT NULL,
+	payload     TEXT NOT NULL DEFAULT '',
+	created_at  INTEGER NOT NULL
+);
+
+CREATE INDEX pending_ops_by_id ON pending_ops(id);
 `
 
 func (s *Store) migrate() error {

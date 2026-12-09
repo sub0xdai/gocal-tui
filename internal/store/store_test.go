@@ -1,0 +1,308 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/sub0xdai/gocal-tui/internal/model"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	cache, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = cache.Close() })
+	return cache
+}
+
+func TestOpenCreatesSchema(t *testing.T) {
+	cache := openTestStore(t)
+
+	for _, table := range []string{"calendars", "events", "sync_state"} {
+		var name string
+		query := "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+		if err := cache.db.QueryRow(query, table).Scan(&name); err != nil {
+			t.Fatalf("table %q: %v", table, err)
+		}
+	}
+
+	var version int
+	if err := cache.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatalf("read version: %v", err)
+	}
+	if version != len(migrations) {
+		t.Fatalf("schema version = %d, want %d", version, len(migrations))
+	}
+}
+
+func TestOpenIsIdempotent(t *testing.T) {
+	cache, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := cache.migrate(); err != nil {
+		t.Fatalf("remigrate: %v", err)
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+}
+
+func TestCalendarsUpsertUpdateAndOrder(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+
+	initial := []model.Calendar{
+		{ID: "work", Summary: "Work", TimeZone: "UTC", Selected: true},
+		{ID: "main", Summary: "Zebra", TimeZone: "America/New_York", Primary: true, Selected: true},
+		{ID: "alpha", Summary: "Alpha", BackgroundColor: "#112233", Selected: false},
+	}
+	if err := cache.UpsertCalendars(ctx, initial); err != nil {
+		t.Fatalf("upsert calendars: %v", err)
+	}
+
+	got, err := cache.Calendars(ctx)
+	if err != nil {
+		t.Fatalf("calendars: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len(calendars) = %d, want 3", len(got))
+	}
+	wantOrder := []string{"main", "alpha", "work"}
+	for i, wantID := range wantOrder {
+		if got[i].ID != wantID {
+			t.Fatalf("calendars[%d].ID = %q, want %q", i, got[i].ID, wantID)
+		}
+	}
+	if !got[0].Primary || !got[0].Selected {
+		t.Fatalf("primary calendar flags = (%v, %v), want (true, true)",
+			got[0].Primary, got[0].Selected)
+	}
+	if got[1].Primary || got[1].Selected {
+		t.Fatalf("alpha calendar flags = (%v, %v), want (false, false)",
+			got[1].Primary, got[1].Selected)
+	}
+
+	updated := []model.Calendar{
+		{
+			ID:              "work",
+			Summary:         "Aardvark",
+			Description:     "Updated",
+			TimeZone:        "Europe/London",
+			BackgroundColor: "#abcdef",
+			Primary:         false,
+			Selected:        false,
+		},
+	}
+	if err := cache.UpsertCalendars(ctx, updated); err != nil {
+		t.Fatalf("update calendar: %v", err)
+	}
+
+	got, err = cache.Calendars(ctx)
+	if err != nil {
+		t.Fatalf("calendars after update: %v", err)
+	}
+	if got[1].ID != "work" || got[1].Summary != "Aardvark" || got[1].Description != "Updated" {
+		t.Fatalf("updated calendar = %+v", got[1])
+	}
+	if got[1].Selected {
+		t.Fatalf("updated work calendar Selected = true, want false")
+	}
+}
+
+func TestEventUpsertUpdateFetchAndDelete(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+
+	cals := []model.Calendar{{ID: "primary", Summary: "Primary", Primary: true, Selected: true}}
+	if err := cache.UpsertCalendars(ctx, cals); err != nil {
+		t.Fatalf("upsert calendars: %v", err)
+	}
+
+	if _, err := cache.Event(ctx, "primary", "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing event err = %v, want ErrNotFound", err)
+	}
+
+	start := time.Date(2026, 6, 10, 14, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 10, 15, 0, 0, 0, time.UTC)
+	ev := model.Event{
+		CalendarID:  "primary",
+		ID:          "ev-1",
+		Summary:     "Standup",
+		Description: "Daily sync",
+		Location:    "Room 1",
+		Kind:        model.Timed,
+		Start:       start,
+		End:         end,
+		Status:      model.Confirmed,
+		HTMLLink:    "https://example.com/ev-1",
+		MeetingLink: "https://meet.example.com/abc",
+		Organizer:   "alice@example.com",
+		ETag:        "etag-1",
+		RecurringID: "rec-1",
+	}
+	if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
+		t.Fatalf("upsert event: %v", err)
+	}
+
+	got, err := cache.Event(ctx, "primary", "ev-1")
+	if err != nil {
+		t.Fatalf("fetch event: %v", err)
+	}
+	if got != ev {
+		t.Fatalf("got event %+v, want %+v", got, ev)
+	}
+
+	ev.Summary = "Updated Standup"
+	ev.Status = model.Tentative
+	ev.End = end.Add(30 * time.Minute)
+	if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
+		t.Fatalf("update event: %v", err)
+	}
+
+	got, err = cache.Event(ctx, "primary", "ev-1")
+	if err != nil {
+		t.Fatalf("fetch updated event: %v", err)
+	}
+	if got != ev {
+		t.Fatalf("got updated event %+v, want %+v", got, ev)
+	}
+
+	if err := cache.DeleteEvent(ctx, "primary", "ev-1"); err != nil {
+		t.Fatalf("delete event: %v", err)
+	}
+	if _, err := cache.Event(ctx, "primary", "ev-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after delete err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestEventsRangeOverlapAndFiltering(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+
+	cals := []model.Calendar{
+		{ID: "sel", Summary: "Selected", Selected: true},
+		{ID: "unsel", Summary: "Unselected", Selected: false},
+	}
+	if err := cache.UpsertCalendars(ctx, cals); err != nil {
+		t.Fatalf("upsert calendars: %v", err)
+	}
+
+	base := time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC)
+	from := base
+	to := base.Add(2 * time.Hour)
+
+	events := []model.Event{
+		{
+			CalendarID: "sel", ID: "before", Summary: "Ends at from",
+			Kind: model.Timed, Start: base.Add(-time.Hour), End: from, Status: model.Confirmed,
+		},
+		{
+			CalendarID: "sel", ID: "overlap-start", Summary: "Overlaps start",
+			Kind: model.Timed, Start: base.Add(-30 * time.Minute),
+			End: base.Add(30 * time.Minute), Status: model.Confirmed,
+		},
+		{
+			CalendarID: "sel", ID: "inside-late", Summary: "Inside later",
+			Kind: model.Timed, Start: base.Add(time.Hour),
+			End: base.Add(90 * time.Minute), Status: model.Confirmed,
+		},
+		{
+			CalendarID: "sel", ID: "inside-early", Summary: "Inside earlier",
+			Kind: model.Timed, Start: base.Add(15 * time.Minute),
+			End: base.Add(45 * time.Minute), Status: model.Tentative,
+		},
+		{
+			CalendarID: "sel", ID: "overlap-end", Summary: "Overlaps end",
+			Kind: model.Timed, Start: base.Add(90 * time.Minute),
+			End: base.Add(3 * time.Hour), Status: model.Confirmed,
+		},
+		{
+			CalendarID: "sel", ID: "after", Summary: "Starts at to",
+			Kind: model.Timed, Start: to, End: to.Add(time.Hour), Status: model.Confirmed,
+		},
+		{
+			CalendarID: "sel", ID: "cancelled", Summary: "Cancelled",
+			Kind: model.Timed, Start: base.Add(30 * time.Minute),
+			End: base.Add(time.Hour), Status: model.Cancelled,
+		},
+		{
+			CalendarID: "unsel", ID: "hidden", Summary: "Unselected cal",
+			Kind: model.Timed, Start: base.Add(30 * time.Minute),
+			End: base.Add(time.Hour), Status: model.Confirmed,
+		},
+	}
+	if err := cache.UpsertEvents(ctx, events); err != nil {
+		t.Fatalf("upsert events: %v", err)
+	}
+
+	got, err := cache.Events(ctx, from, to)
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	wantIDs := []string{"overlap-start", "inside-early", "inside-late", "overlap-end"}
+	if len(got) != len(wantIDs) {
+		t.Fatalf("len(events) = %d, want %d (%+v)", len(got), len(wantIDs), got)
+	}
+	for i, wantID := range wantIDs {
+		if got[i].ID != wantID {
+			t.Fatalf("events[%d].ID = %q, want %q", i, got[i].ID, wantID)
+		}
+	}
+}
+
+func TestSyncStateRoundTrip(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+
+	cals := []model.Calendar{{ID: "primary", Summary: "Primary", Primary: true, Selected: true}}
+	if err := cache.UpsertCalendars(ctx, cals); err != nil {
+		t.Fatalf("upsert calendars: %v", err)
+	}
+
+	got, err := cache.SyncState(ctx, "primary")
+	if err != nil {
+		t.Fatalf("absent sync state err: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("absent sync state = %+v, want nil", got)
+	}
+
+	first := model.SyncState{
+		CalendarID: "primary",
+		Token:      "tok-1",
+		WindowFrom: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC),
+		WindowTo:   time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		SyncedAt:   time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC),
+	}
+	if err := cache.PutSyncState(ctx, first); err != nil {
+		t.Fatalf("put sync state: %v", err)
+	}
+
+	got, err = cache.SyncState(ctx, "primary")
+	if err != nil {
+		t.Fatalf("get sync state: %v", err)
+	}
+	if got == nil || *got != first {
+		t.Fatalf("got sync state %+v, want %+v", got, first)
+	}
+
+	second := first
+	second.Token = "tok-2"
+	second.SyncedAt = first.SyncedAt.Add(time.Hour)
+	if err := cache.PutSyncState(ctx, second); err != nil {
+		t.Fatalf("update sync state: %v", err)
+	}
+
+	got, err = cache.SyncState(ctx, "primary")
+	if err != nil {
+		t.Fatalf("get updated sync state: %v", err)
+	}
+	if got == nil || *got != second {
+		t.Fatalf("got updated sync state %+v, want %+v", got, second)
+	}
+}

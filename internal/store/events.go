@@ -1,0 +1,175 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/sub0xdai/gocal-tui/internal/model"
+)
+
+const selectEventsRangeSQL = `
+SELECT
+	e.calendar_id, e.id, e.summary, e.description, e.location,
+	e.kind, e.start_at, e.end_at, e.status,
+	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id
+FROM events e
+JOIN calendars c ON c.id = e.calendar_id
+WHERE c.is_selected = 1
+  AND e.status != 'cancelled'
+  AND e.end_at > ?
+  AND e.start_at < ?
+ORDER BY e.start_at ASC, e.end_at ASC, e.id ASC
+`
+
+const selectEventSQL = `
+SELECT
+	calendar_id, id, summary, description, location,
+	kind, start_at, end_at, status,
+	html_link, meeting_link, organizer, etag, recurring_id
+FROM events
+WHERE calendar_id = ? AND id = ?
+`
+
+const upsertEventSQL = `
+INSERT INTO events (
+	calendar_id, id, summary, description, location,
+	kind, start_at, end_at, status,
+	html_link, meeting_link, organizer, etag, recurring_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(calendar_id, id) DO UPDATE SET
+	summary = excluded.summary,
+	description = excluded.description,
+	location = excluded.location,
+	kind = excluded.kind,
+	start_at = excluded.start_at,
+	end_at = excluded.end_at,
+	status = excluded.status,
+	html_link = excluded.html_link,
+	meeting_link = excluded.meeting_link,
+	organizer = excluded.organizer,
+	etag = excluded.etag,
+	recurring_id = excluded.recurring_id
+`
+
+const deleteEventSQL = `DELETE FROM events WHERE calendar_id = ? AND id = ?`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanEvent(scanner rowScanner) (model.Event, error) {
+	var ev model.Event
+	var kind, status string
+	var startAt, endAt int64
+	err := scanner.Scan(
+		&ev.CalendarID,
+		&ev.ID,
+		&ev.Summary,
+		&ev.Description,
+		&ev.Location,
+		&kind,
+		&startAt,
+		&endAt,
+		&status,
+		&ev.HTMLLink,
+		&ev.MeetingLink,
+		&ev.Organizer,
+		&ev.ETag,
+		&ev.RecurringID,
+	)
+	if err != nil {
+		return model.Event{}, err
+	}
+	ev.Kind = model.Kind(kind)
+	ev.Status = model.Status(status)
+	ev.Start = time.Unix(startAt, 0).UTC()
+	ev.End = time.Unix(endAt, 0).UTC()
+	return ev, nil
+}
+
+func (s *Store) Events(ctx context.Context, from, to time.Time) ([]model.Event, error) {
+	rows, err := s.db.QueryContext(ctx, selectEventsRangeSQL, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, fmt.Errorf("query events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var events []model.Event
+	for rows.Next() {
+		ev, err := scanEvent(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan event: %w", err)
+		}
+		events = append(events, ev)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate events: %w", err)
+	}
+	return events, nil
+}
+
+func (s *Store) Event(ctx context.Context, calendarID, eventID string) (model.Event, error) {
+	row := s.db.QueryRowContext(ctx, selectEventSQL, calendarID, eventID)
+	ev, err := scanEvent(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Event{}, ErrNotFound
+	}
+	if err != nil {
+		return model.Event{}, fmt.Errorf("query event %s/%s: %w", calendarID, eventID, err)
+	}
+	return ev, nil
+}
+
+func (s *Store) UpsertEvents(ctx context.Context, events []model.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin event upsert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.PrepareContext(ctx, upsertEventSQL)
+	if err != nil {
+		return fmt.Errorf("prepare event upsert: %w", err)
+	}
+	defer func() { _ = stmt.Close() }()
+
+	for _, ev := range events {
+		_, err := stmt.ExecContext(
+			ctx,
+			ev.CalendarID,
+			ev.ID,
+			ev.Summary,
+			ev.Description,
+			ev.Location,
+			string(ev.Kind),
+			ev.Start.Unix(),
+			ev.End.Unix(),
+			string(ev.Status),
+			ev.HTMLLink,
+			ev.MeetingLink,
+			ev.Organizer,
+			ev.ETag,
+			ev.RecurringID,
+		)
+		if err != nil {
+			return fmt.Errorf("upsert event %s/%s: %w", ev.CalendarID, ev.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit event upsert: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteEvent(ctx context.Context, calendarID, eventID string) error {
+	if _, err := s.db.ExecContext(ctx, deleteEventSQL, calendarID, eventID); err != nil {
+		return fmt.Errorf("delete event %s/%s: %w", calendarID, eventID, err)
+	}
+	return nil
+}

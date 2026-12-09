@@ -1,0 +1,286 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/sub0xdai/gocal-tui/internal/config"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/calendar/v3"
+)
+
+var (
+	ErrCredentialsMissing = errors.New("auth: credentials file missing")
+	ErrTokenMissing       = errors.New("auth: token file missing")
+	ErrInvalidState       = errors.New("auth: invalid oauth state")
+	ErrAuthFailed         = errors.New("auth: authorization failed")
+)
+
+type callbackResult struct {
+	code string
+	err  error
+}
+
+type persistingTokenSource struct {
+	mu   sync.Mutex
+	base oauth2.TokenSource
+	path string
+	last *oauth2.Token
+}
+
+func Login(ctx context.Context, paths config.Paths) error {
+	cfg, err := loadConfig(paths.CredentialsPath)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("listen loopback: %w", err)
+	}
+	defer ln.Close()
+
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return fmt.Errorf("%w: unexpected listener address", ErrAuthFailed)
+	}
+	cfg.RedirectURL = fmt.Sprintf("http://127.0.0.1:%d/callback", addr.Port)
+
+	state, err := generateState()
+	if err != nil {
+		return fmt.Errorf("generate state: %w", err)
+	}
+
+	ch := make(chan callbackResult, 1)
+	srv := &http.Server{
+		Handler:           newCallbackHandler(state, ch),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go serveLoopback(srv, ln, ch)
+
+	authURL := cfg.AuthCodeURL(
+		state,
+		oauth2.AccessTypeOffline,
+		oauth2.SetAuthURLParam("prompt", "consent"),
+	)
+	fmt.Fprintf(
+		os.Stdout,
+		"Open the following URL in your browser to authorize gocal-tui:\n\n%s\n\n",
+		authURL,
+	)
+
+	res, err := waitForCallback(ctx, ch)
+	shutdownServer(srv)
+	if err != nil {
+		return err
+	}
+	if res.err != nil {
+		return res.err
+	}
+
+	tok, err := cfg.Exchange(ctx, res.code)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrAuthFailed, err)
+	}
+	return saveToken(paths.TokenPath, tok)
+}
+
+func HTTPClient(ctx context.Context, paths config.Paths) (*http.Client, error) {
+	cfg, err := loadConfig(paths.CredentialsPath)
+	if err != nil {
+		return nil, err
+	}
+	tok, err := loadToken(paths.TokenPath)
+	if err != nil {
+		return nil, err
+	}
+	cp := *tok
+	src := &persistingTokenSource{
+		base: cfg.TokenSource(ctx, tok),
+		path: paths.TokenPath,
+		last: &cp,
+	}
+	return oauth2.NewClient(ctx, src), nil
+}
+
+func (p *persistingTokenSource) Token() (*oauth2.Token, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	tok, err := p.base.Token()
+	if err != nil {
+		return nil, err
+	}
+	if tokenChanged(p.last, tok) {
+		if err := saveToken(p.path, tok); err != nil {
+			return nil, err
+		}
+		cp := *tok
+		p.last = &cp
+	}
+	return tok, nil
+}
+
+func tokenChanged(prev, next *oauth2.Token) bool {
+	if prev == nil {
+		return true
+	}
+	return prev.AccessToken != next.AccessToken ||
+		prev.RefreshToken != next.RefreshToken ||
+		!prev.Expiry.Equal(next.Expiry)
+}
+
+func loadConfig(path string) (*oauth2.Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrCredentialsMissing, path)
+		}
+		return nil, fmt.Errorf("read credentials: %w", err)
+	}
+	cfg, err := google.ConfigFromJSON(raw, calendar.CalendarScope)
+	if err != nil {
+		return nil, fmt.Errorf("parse credentials: %w", err)
+	}
+	return cfg, nil
+}
+
+func loadToken(path string) (*oauth2.Token, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrTokenMissing, path)
+		}
+		return nil, fmt.Errorf("read token: %w", err)
+	}
+	var tok oauth2.Token
+	if err := json.Unmarshal(raw, &tok); err != nil {
+		return nil, fmt.Errorf("parse token: %w", err)
+	}
+	return &tok, nil
+}
+
+func saveToken(path string, tok *oauth2.Token) error {
+	if tok == nil {
+		return fmt.Errorf("%w: nil token", ErrAuthFailed)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create token dir: %w", err)
+	}
+	raw, err := json.MarshalIndent(tok, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode token: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".token-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp token: %w", err)
+	}
+	tmpName := tmp.Name()
+	if err := writeTempFile(tmp, raw); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("rename token: %w", err)
+	}
+	return nil
+}
+
+func writeTempFile(f *os.File, data []byte) error {
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("chmod token: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write token: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("sync token: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close token: %w", err)
+	}
+	return nil
+}
+
+func generateState() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func newCallbackHandler(expectedState string, ch chan<- callbackResult) http.Handler {
+	var once sync.Once
+	send := func(res callbackResult) {
+		once.Do(func() {
+			ch <- res
+		})
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if errParam := q.Get("error"); errParam != "" {
+			send(callbackResult{err: fmt.Errorf("%w: %s", ErrAuthFailed, errParam)})
+			http.Error(w, "Authorization failed. You may close this window.", http.StatusBadRequest)
+			return
+		}
+		state := q.Get("state")
+		if subtle.ConstantTimeCompare([]byte(state), []byte(expectedState)) != 1 {
+			send(callbackResult{err: ErrInvalidState})
+			http.Error(w, "Invalid state parameter.", http.StatusBadRequest)
+			return
+		}
+		code := q.Get("code")
+		if code == "" {
+			send(callbackResult{err: fmt.Errorf("%w: missing code", ErrAuthFailed)})
+			http.Error(w, "Missing authorization code.", http.StatusBadRequest)
+			return
+		}
+		send(callbackResult{code: code})
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintln(w, "Authorization complete. You may close this window.")
+	})
+	return mux
+}
+
+func serveLoopback(srv *http.Server, ln net.Listener, ch chan<- callbackResult) {
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		select {
+		case ch <- callbackResult{err: fmt.Errorf("loopback server: %w", err)}:
+		default:
+		}
+	}
+}
+
+func waitForCallback(ctx context.Context, ch <-chan callbackResult) (callbackResult, error) {
+	select {
+	case <-ctx.Done():
+		return callbackResult{}, ctx.Err()
+	case res := <-ch:
+		return res, nil
+	}
+}
+
+func shutdownServer(srv *http.Server) {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+}

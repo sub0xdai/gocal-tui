@@ -16,14 +16,24 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/model"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
+	"github.com/sub0xdai/gocal-tui/internal/tui"
 )
 
 const staleThreshold = 15 * time.Minute
 
-var errNotImplemented = errors.New("not implemented yet")
-
 func runTUI(ctx context.Context) error {
-	return errNotImplemented
+	paths, cache, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer cache.Close()
+	var syncer tui.Syncer
+	var writer tui.Writer
+	if client, err := newGCalClient(ctx, paths); err == nil {
+		syncer = sync.New(cache, client)
+		writer = client
+	}
+	return tui.Run(ctx, cache, syncer, writer)
 }
 
 func newAuthCmd() *cobra.Command {

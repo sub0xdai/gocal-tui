@@ -307,6 +307,10 @@ func TestManualRefreshAndErrorSurfacing(t *testing.T) {
 	if !strings.Contains(app.errMsg, ErrOffline.Error()) {
 		t.Fatalf("expected ErrOffline when writer is nil, got %q", app.errMsg)
 	}
+	app.Update(keyPress("2"))
+	if app.errMsg != "" {
+		t.Fatalf("expected error cleared on next keypress, got %q", app.errMsg)
+	}
 }
 
 func TestQuickAddModal(t *testing.T) {
@@ -447,5 +451,59 @@ func TestEditAndDeleteWithRollback(t *testing.T) {
 	}
 	if !strings.Contains(app.errMsg, "delete failed") {
 		t.Fatalf("expected delete error, got %q", app.errMsg)
+	}
+}
+
+func TestMouseSupport(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	writer := &fakeWriter{}
+	app := newApp(context.Background(), cache, nil, writer, func() time.Time { return now })
+	app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	if app.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatalf("expected MouseModeCellMotion, got %v", app.View().MouseMode)
+	}
+
+	app.Update(tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	if app.cursor != 1 {
+		t.Fatalf("expected clicking second agenda event row to select idx 1, got %d", app.cursor)
+	}
+
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if app.cursor != 2 {
+		t.Fatalf("expected wheel down to move cursor to 2, got %d", app.cursor)
+	}
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if app.cursor != 1 {
+		t.Fatalf("expected wheel up to move cursor to 1, got %d", app.cursor)
+	}
+
+	app.Update(tea.MouseClickMsg{X: 13, Y: 0, Button: tea.MouseLeft})
+	if app.view != viewWeek {
+		t.Fatal("expected clicking 2 WEEK tab to switch to week view")
+	}
+
+	colW := 100 / 7
+	friX := 4*colW + 2
+	app.Update(tea.MouseClickMsg{X: friX, Y: 4, Button: tea.MouseLeft})
+	if app.cursor != 2 {
+		t.Fatalf("expected Friday cell click to select idx 2, got %d", app.cursor)
+	}
+
+	app.Update(tea.MouseClickMsg{X: 3, Y: 0, Button: tea.MouseLeft})
+	if app.view != viewAgenda {
+		t.Fatal("expected clicking 1 AGENDA tab to switch to agenda view")
+	}
+
+	app.Update(keyPress("n"))
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if app.modal.focus != 1 {
+		t.Fatalf("expected wheel down in modal to focus field 1, got %d", app.modal.focus)
+	}
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if app.modal.focus != 0 {
+		t.Fatalf("expected wheel up in modal to focus field 0, got %d", app.modal.focus)
 	}
 }

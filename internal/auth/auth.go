@@ -11,7 +11,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +31,12 @@ var (
 	ErrAuthFailed         = errors.New("auth: authorization failed")
 )
 
+type LoginOptions struct {
+	Email       string
+	NoBrowser   bool
+	OpenBrowser func(string) error
+}
+
 type callbackResult struct {
 	code string
 	err  error
@@ -40,7 +49,18 @@ type persistingTokenSource struct {
 	last *oauth2.Token
 }
 
-func Login(ctx context.Context, paths config.Paths) error {
+func InstallCredentials(srcPath string, paths config.Paths) error {
+	raw, err := os.ReadFile(srcPath)
+	if err != nil {
+		return fmt.Errorf("read credentials %s: %w", srcPath, err)
+	}
+	if _, err := google.ConfigFromJSON(raw, calendar.CalendarScope); err != nil {
+		return fmt.Errorf("invalid Google OAuth credentials: %w", err)
+	}
+	return writeFileAtomic(paths.CredentialsPath, raw)
+}
+
+func Login(ctx context.Context, paths config.Paths, opts LoginOptions) error {
 	cfg, err := loadConfig(paths.CredentialsPath)
 	if err != nil {
 		return err
@@ -61,6 +81,7 @@ func Login(ctx context.Context, paths config.Paths) error {
 	if err != nil {
 		return fmt.Errorf("generate state: %w", err)
 	}
+	verifier := oauth2.GenerateVerifier()
 
 	ch := make(chan callbackResult, 1)
 	srv := &http.Server{
@@ -69,16 +90,8 @@ func Login(ctx context.Context, paths config.Paths) error {
 	}
 	go serveLoopback(srv, ln, ch)
 
-	authURL := cfg.AuthCodeURL(
-		state,
-		oauth2.AccessTypeOffline,
-		oauth2.SetAuthURLParam("prompt", "consent"),
-	)
-	fmt.Fprintf(
-		os.Stdout,
-		"Open the following URL in your browser to authorize gocal-tui:\n\n%s\n\n",
-		authURL,
-	)
+	authURL := buildAuthURL(cfg, state, verifier, opts.Email)
+	launchAuthURL(authURL, opts)
 
 	res, err := waitForCallback(ctx, ch)
 	shutdownServer(srv)
@@ -89,11 +102,62 @@ func Login(ctx context.Context, paths config.Paths) error {
 		return res.err
 	}
 
-	tok, err := cfg.Exchange(ctx, res.code)
+	tok, err := cfg.Exchange(ctx, res.code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrAuthFailed, err)
 	}
-	return saveToken(paths.TokenPath, tok)
+	if err := saveToken(paths.TokenPath, tok); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(os.Stdout, "Signed in to Google Calendar.")
+	return nil
+}
+
+func buildAuthURL(cfg *oauth2.Config, state, verifier, email string) string {
+	urlOpts := []oauth2.AuthCodeOption{
+		oauth2.AccessTypeOffline,
+		oauth2.S256ChallengeOption(verifier),
+		oauth2.SetAuthURLParam("prompt", "select_account consent"),
+	}
+	if hint := strings.TrimSpace(email); hint != "" {
+		urlOpts = append(urlOpts, oauth2.SetAuthURLParam("login_hint", hint))
+	}
+	return cfg.AuthCodeURL(state, urlOpts...)
+}
+
+func launchAuthURL(authURL string, opts LoginOptions) {
+	if !opts.NoBrowser {
+		opener := opts.OpenBrowser
+		if opener == nil {
+			opener = openSystemBrowser
+		}
+		if err := opener(authURL); err == nil {
+			fmt.Fprintf(
+				os.Stdout,
+				"Opening Google sign-in in your browser...\nIf it does not open, visit:\n\n%s\n\n",
+				authURL,
+			)
+			return
+		}
+	}
+	fmt.Fprintf(
+		os.Stdout,
+		"Open the following URL in your browser to sign in:\n\n%s\n\n",
+		authURL,
+	)
+}
+
+func openSystemBrowser(url string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	return cmd.Start()
 }
 
 func HTTPClient(ctx context.Context, paths config.Paths) (*http.Client, error) {
@@ -175,17 +239,21 @@ func saveToken(path string, tok *oauth2.Token) error {
 	if tok == nil {
 		return fmt.Errorf("%w: nil token", ErrAuthFailed)
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create token dir: %w", err)
-	}
 	raw, err := json.MarshalIndent(tok, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode token: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".token-*.tmp")
+	return writeFileAtomic(path, raw)
+}
+
+func writeFileAtomic(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".gocal-*.tmp")
 	if err != nil {
-		return fmt.Errorf("create temp token: %w", err)
+		return fmt.Errorf("create temp file: %w", err)
 	}
 	tmpName := tmp.Name()
 	if err := writeTempFile(tmp, raw); err != nil {
@@ -194,7 +262,7 @@ func saveToken(path string, tok *oauth2.Token) error {
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("rename token: %w", err)
+		return fmt.Errorf("rename file: %w", err)
 	}
 	return nil
 }
@@ -254,9 +322,14 @@ func newCallbackHandler(expectedState string, ch chan<- callbackResult) http.Han
 			return
 		}
 		send(callbackResult{code: code})
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = fmt.Fprintln(w, "Authorization complete. You may close this window.")
+		_, _ = fmt.Fprint(
+			w,
+			"<!doctype html><html><body><h2>gocal-tui</h2>"+
+				"<p>Signed in. You may close this tab and return to your terminal.</p>"+
+				"</body></html>",
+		)
 	})
 	return mux
 }

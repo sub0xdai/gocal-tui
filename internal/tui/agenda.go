@@ -48,6 +48,63 @@ func renderAgendaView(
 	return renderAgendaListPane(events, cursor, now, st, width, height)
 }
 
+type agendaRow struct {
+	text  string
+	evIdx int
+}
+
+func agendaListBounds(width, height int) (int, int) {
+	if width < 10 {
+		width = 10
+	}
+	if height < 4 {
+		height = 4
+	}
+	if width >= 90 {
+		return width * 48 / 100, height
+	}
+	if width >= 50 && height >= 12 {
+		return width, height * 55 / 100
+	}
+	return width, height
+}
+
+func buildAgendaRows(
+	events []model.Event,
+	cursor int,
+	now time.Time,
+	innerW int,
+	st styles,
+) ([]agendaRow, int) {
+	nextIdx := findNextEventIndex(events, now)
+	todayKey := now.In(time.Local).Format("2006-01-02")
+
+	rows := make([]agendaRow, 0, len(events)*2)
+	lastDate := ""
+	cursorRow := 0
+
+	for i, ev := range events {
+		localStart := ev.Start.In(time.Local)
+		dKey := localStart.Format("2006-01-02")
+		if dKey != lastDate {
+			label := localStart.Format("Mon 02 Jan 2006")
+			if dKey == todayKey {
+				label = st.dateToday.Render(label + "  TODAY")
+			} else {
+				label = st.dateHeader.Render(label)
+			}
+			rows = append(rows, agendaRow{text: label, evIdx: -1})
+			lastDate = dKey
+		}
+		line := formatAgendaRow(ev, i == cursor, i == nextIdx, innerW, st)
+		if i == cursor {
+			cursorRow = len(rows)
+		}
+		rows = append(rows, agendaRow{text: line, evIdx: i})
+	}
+	return rows, cursorRow
+}
+
 func renderAgendaListPane(
 	events []model.Event,
 	cursor int,
@@ -63,37 +120,7 @@ func renderAgendaListPane(
 		return st.paneFocused.Width(width - 2).Height(innerH).Render(body)
 	}
 
-	nextIdx := findNextEventIndex(events, now)
-	todayKey := now.In(time.Local).Format("2006-01-02")
-
-	type row struct {
-		text  string
-		evIdx int
-	}
-	rows := make([]row, 0, len(events)*2)
-	lastDate := ""
-	cursorRow := 0
-
-	for i, ev := range events {
-		localStart := ev.Start.In(time.Local)
-		dKey := localStart.Format("2006-01-02")
-		if dKey != lastDate {
-			label := localStart.Format("Mon 02 Jan 2006")
-			if dKey == todayKey {
-				label = st.dateToday.Render(label + "  TODAY")
-			} else {
-				label = st.dateHeader.Render(label)
-			}
-			rows = append(rows, row{text: label, evIdx: -1})
-			lastDate = dKey
-		}
-		line := formatAgendaRow(ev, i == cursor, i == nextIdx, innerW, st)
-		if i == cursor {
-			cursorRow = len(rows)
-		}
-		rows = append(rows, row{text: line, evIdx: i})
-	}
-
+	rows, cursorRow := buildAgendaRows(events, cursor, now, innerW, st)
 	startRow, endRow := visibleWindow(len(rows), cursorRow, innerH)
 	lines := make([]string, 0, endRow-startRow)
 	for _, r := range rows[startRow:endRow] {

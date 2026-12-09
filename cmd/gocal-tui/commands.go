@@ -29,7 +29,13 @@ func runTUI(ctx context.Context) error {
 	defer cache.Close()
 	var syncer tui.Syncer
 	var writer tui.Writer
-	if client, err := newGCalClient(ctx, paths); err == nil {
+	client, err := newGCalClient(ctx, paths)
+	if errors.Is(err, auth.ErrTokenMissing) {
+		if loginErr := auth.Login(ctx, paths, auth.LoginOptions{}); loginErr == nil {
+			client, err = newGCalClient(ctx, paths)
+		}
+	}
+	if err == nil {
 		syncer = sync.New(cache, client)
 		writer = client
 	}
@@ -37,7 +43,10 @@ func runTUI(ctx context.Context) error {
 }
 
 func newAuthCmd() *cobra.Command {
-	return &cobra.Command{
+	var email string
+	var credsFile string
+	var noBrowser bool
+	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "run the Google OAuth2 login flow",
 		Args:  cobra.NoArgs,
@@ -46,9 +55,27 @@ func newAuthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return auth.Login(cmd.Context(), paths)
+			if credsFile != "" {
+				if err := auth.InstallCredentials(credsFile, paths); err != nil {
+					return err
+				}
+			}
+			opts := auth.LoginOptions{
+				Email:     email,
+				NoBrowser: noBrowser,
+			}
+			return auth.Login(cmd.Context(), paths, opts)
 		},
 	}
+	cmd.Flags().StringVar(&email, "email", "", "Google account email hint for sign-in")
+	cmd.Flags().StringVar(&credsFile, "credentials", "", "import Google OAuth Desktop JSON file")
+	cmd.Flags().BoolVar(
+		&noBrowser,
+		"no-browser",
+		false,
+		"print sign-in URL instead of opening browser",
+	)
+	return cmd
 }
 
 func newAgendaCmd() *cobra.Command {
@@ -114,6 +141,12 @@ func newQuickCmd() *cobra.Command {
 			}
 			defer cache.Close()
 			client, err := newGCalClient(cmd.Context(), paths)
+			if errors.Is(err, auth.ErrTokenMissing) {
+				if loginErr := auth.Login(cmd.Context(), paths, auth.LoginOptions{}); loginErr != nil {
+					return loginErr
+				}
+				client, err = newGCalClient(cmd.Context(), paths)
+			}
 			if err != nil {
 				return err
 			}
@@ -153,6 +186,12 @@ func newSyncCmd() *cobra.Command {
 			}
 			defer cache.Close()
 			client, err := newGCalClient(cmd.Context(), paths)
+			if errors.Is(err, auth.ErrTokenMissing) {
+				if loginErr := auth.Login(cmd.Context(), paths, auth.LoginOptions{}); loginErr != nil {
+					return loginErr
+				}
+				client, err = newGCalClient(cmd.Context(), paths)
+			}
 			if err != nil {
 				return err
 			}

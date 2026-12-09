@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,7 +43,10 @@ func TestMissingCredentials(t *testing.T) {
 		TokenPath:       filepath.Join(dir, "token.json"),
 	}
 
-	if err := Login(context.Background(), paths); !errors.Is(err, ErrCredentialsMissing) {
+	if err := Login(context.Background(), paths, LoginOptions{NoBrowser: true}); !errors.Is(
+		err,
+		ErrCredentialsMissing,
+	) {
 		t.Fatalf("Login() error = %v, want ErrCredentialsMissing", err)
 	}
 	if _, err := HTTPClient(context.Background(), paths); !errors.Is(err, ErrCredentialsMissing) {
@@ -215,4 +219,76 @@ func TestCallbackHandlerStateValidation(t *testing.T) {
 			t.Fatalf("code = %q, want %q", res.code, "auth-code-99")
 		}
 	})
+}
+
+func TestBuildAuthURLWithPKCEAndEmail(t *testing.T) {
+	dir := t.TempDir()
+	credPath := filepath.Join(dir, "credentials.json")
+	if err := os.WriteFile(credPath, []byte(testCredentialsJSON), 0o600); err != nil {
+		t.Fatalf("write credentials: %v", err)
+	}
+	cfg, err := loadConfig(credPath)
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	cfg.RedirectURL = "http://127.0.0.1:12345/callback"
+
+	verifier := oauth2.GenerateVerifier()
+	rawURL := buildAuthURL(cfg, "state-xyz", verifier, "user@example.com")
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	q := u.Query()
+	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
+		t.Fatalf("expected PKCE S256 challenge, got %v", q)
+	}
+	if q.Get("login_hint") != "user@example.com" {
+		t.Fatalf("login_hint = %q, want user@example.com", q.Get("login_hint"))
+	}
+	if q.Get("prompt") != "select_account consent" {
+		t.Fatalf("prompt = %q, want select_account consent", q.Get("prompt"))
+	}
+	if q.Get("access_type") != "offline" {
+		t.Fatalf("access_type = %q, want offline", q.Get("access_type"))
+	}
+
+	noEmailURL := buildAuthURL(cfg, "state-xyz", verifier, "")
+	u2, err := url.Parse(noEmailURL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	if u2.Query().Get("login_hint") != "" {
+		t.Fatalf("expected empty login_hint, got %q", u2.Query().Get("login_hint"))
+	}
+}
+
+func TestInstallCredentials(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "download.json")
+	if err := os.WriteFile(src, []byte(testCredentialsJSON), 0o644); err != nil {
+		t.Fatalf("write src: %v", err)
+	}
+	dst := filepath.Join(dir, "cfg", "credentials.json")
+	paths := config.Paths{CredentialsPath: dst}
+
+	if err := InstallCredentials(src, paths); err != nil {
+		t.Fatalf("InstallCredentials: %v", err)
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		t.Fatalf("stat dst: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("permissions = %o, want 0600", perm)
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"not":"oauth"}`), 0o644); err != nil {
+		t.Fatalf("write bad: %v", err)
+	}
+	badPaths := config.Paths{CredentialsPath: filepath.Join(dir, "bad-dst.json")}
+	if err := InstallCredentials(bad, badPaths); err == nil {
+		t.Fatal("expected error for invalid credentials JSON")
+	}
 }

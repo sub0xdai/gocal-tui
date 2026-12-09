@@ -162,6 +162,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleDeleteDone(m)
 	case tea.KeyPressMsg:
 		return a.handleKey(m)
+	case tea.MouseClickMsg:
+		return a.handleMouseClick(m)
+	case tea.MouseWheelMsg:
+		return a.handleMouseWheel(m)
 	}
 	if a.modal.active() {
 		return a, a.modal.updateFocused(msg)
@@ -193,6 +197,7 @@ func (a *App) View() tea.View {
 	content := lipgloss.JoinVertical(lipgloss.Left, hdr, body, bar)
 	v := tea.NewView(content)
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }
 
@@ -231,6 +236,7 @@ func (a *App) handleFilterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	a.errMsg = ""
 	switch msg.String() {
 	case "q":
 		return a, tea.Quit
@@ -601,7 +607,8 @@ func (a *App) rebuildVisible() {
 				continue
 			}
 		} else {
-			if ev.End.Before(dayStart) {
+			agendaEnd := dayStart.AddDate(0, 0, 14)
+			if !eventOverlapsDay(ev, dayStart, agendaEnd) {
 				continue
 			}
 		}
@@ -668,7 +675,9 @@ func (a *App) renderHeader() string {
 		we := ws.AddDate(0, 0, 6)
 		dateLabel = fmt.Sprintf("%s - %s", ws.Format("02 Jan"), we.Format("02 Jan 2006"))
 	} else {
-		dateLabel = a.anchor.In(time.Local).Format("Mon 02 Jan 2006")
+		as := a.anchor.In(time.Local)
+		ae := as.AddDate(0, 0, 13)
+		dateLabel = fmt.Sprintf("%s - %s", as.Format("02 Jan"), ae.Format("02 Jan 2006"))
 	}
 
 	left := agendaTab + " " + weekTab + " " + a.styles.header.Render(dateLabel)
@@ -693,7 +702,7 @@ func (a *App) renderStatusBar() string {
 	case !a.lastSync.IsZero():
 		right = a.styles.statusSync.Render("synced " + a.lastSync.In(time.Local).Format("15:04:05"))
 	case a.syncer == nil:
-		right = a.styles.itemMuted.Render("offline")
+		right = a.styles.itemMuted.Render("offline (run 'gocal-tui auth')")
 	default:
 		right = a.styles.itemMuted.Render("ready")
 	}

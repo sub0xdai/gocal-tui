@@ -435,7 +435,7 @@ func parseTimeArg(raw string, startOfToday time.Time, endOfDay bool) (time.Time,
 
 func writeCalendars(w io.Writer, calendars []model.Calendar) error {
 	if len(calendars) == 0 {
-		_, err := fmt.Fprintln(w, "no calendars cached; run 'gocal-tui sync'")
+		_, err := fmt.Fprintln(w, "no calendars cached; run 'gocal sync'")
 		return err
 	}
 	for _, cal := range calendars {

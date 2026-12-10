@@ -345,7 +345,7 @@ func newCallbackHandler(expectedState string, ch chan<- callbackResult) http.Han
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(
 			w,
-			"<!doctype html><html><body><h2>gocal-tui</h2>"+
+			"<!doctype html><html><body><h2>gocal</h2>"+
 				"<p>Signed in. You may close this tab and return to your terminal.</p>"+
 				"</body></html>",
 		)

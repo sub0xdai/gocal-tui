@@ -575,7 +575,7 @@ func (a *App) enqueueLocalOp(kind model.OpKind, ev model.Event) error {
 func (a *App) triggerSync() (tea.Model, tea.Cmd) {
 	if a.syncer == nil {
 		a.reloadFromCache()
-		a.statusMsg = "local mode (connect Google with 'gocal-tui auth')"
+		a.statusMsg = "local mode (connect Google with 'gocal auth')"
 		return a, nil
 	}
 	a.syncing = true

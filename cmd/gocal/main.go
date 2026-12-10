@@ -14,7 +14,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := newRootCmd().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "gocal-tui:", err)
+		fmt.Fprintln(os.Stderr, "gocal:", err)
 		os.Exit(1)
 	}
 }
@@ -22,7 +22,7 @@ func main() {
 func newRootCmd() *cobra.Command {
 	var themeFlag string
 	root := &cobra.Command{
-		Use:           "gocal-tui",
+		Use:           "gocal",
 		Short:         "local-first terminal calendar for Google Calendar",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,

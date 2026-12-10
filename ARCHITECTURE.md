@@ -14,7 +14,7 @@ Dependencies point one way only. No package imports a package above it in this l
 | `internal/gcal` | Google Calendar v3 calls, API to `model` conversion | `model` |
 | `internal/sync` | Sync policy: sync token, window, 410 recovery | `model` |
 | `internal/tui` | Bubble Tea views, keymap, themes, styles | `model`, `nlp`, `sync` |
-| `cmd/gocal-tui` | Cobra wiring, exit codes, stdout formatting | all of the above |
+| `cmd/gocal` | Cobra wiring, exit codes, stdout formatting | all of the above |
 
 Interfaces are declared by the consumer, not the producer.
 `sync.Cache` and `sync.Source` describe what the engine needs.

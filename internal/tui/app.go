@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sub0xdai/gocal-tui/internal/model"
+	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
 )
 
@@ -32,10 +33,14 @@ type Syncer interface {
 }
 
 type Writer interface {
-	QuickAdd(ctx context.Context, calendarID, text string) (model.Event, error)
 	Insert(ctx context.Context, event model.Event) (model.Event, error)
 	Patch(ctx context.Context, event model.Event) (model.Event, error)
 	Delete(ctx context.Context, calendarID, eventID string) error
+}
+
+type Options struct {
+	Theme     string
+	SaveTheme func(themeID string) error
 }
 
 type viewMode int
@@ -48,11 +53,6 @@ const (
 type syncDoneMsg struct {
 	result sync.Result
 	err    error
-}
-
-type quickAddDoneMsg struct {
-	event model.Event
-	err   error
 }
 
 type insertDoneMsg struct {
@@ -79,6 +79,8 @@ type App struct {
 	syncer       Syncer
 	writer       Writer
 	now          func() time.Time
+	themeID      string
+	saveTheme    func(string) error
 	styles       styles
 	width        int
 	height       int
@@ -100,8 +102,8 @@ type App struct {
 	tempSeq      int
 }
 
-func Run(ctx context.Context, cache Cache, syncer Syncer, writer Writer) error {
-	app := newApp(ctx, cache, syncer, writer, time.Now)
+func Run(ctx context.Context, cache Cache, syncer Syncer, writer Writer, opts Options) error {
+	app := newApp(ctx, cache, syncer, writer, time.Now, opts)
 	_, err := tea.NewProgram(app, tea.WithContext(ctx)).Run()
 	return err
 }
@@ -112,6 +114,7 @@ func newApp(
 	syncer Syncer,
 	writer Writer,
 	now func() time.Time,
+	opts Options,
 ) *App {
 	if ctx == nil {
 		ctx = context.Background()
@@ -122,13 +125,20 @@ func newApp(
 	fi := newInput("filter events...", "", 30)
 	fi.Prompt = "/ "
 
+	th := DefaultTheme()
+	if found, ok := ThemeByID(opts.Theme); ok {
+		th = found
+	}
+
 	a := &App{
 		ctx:         ctx,
 		cache:       cache,
 		syncer:      syncer,
 		writer:      writer,
 		now:         now,
-		styles:      newStyles(),
+		themeID:     th.ID,
+		saveTheme:   opts.SaveTheme,
+		styles:      newStyles(th.palette),
 		width:       100,
 		height:      30,
 		view:        viewAgenda,
@@ -156,8 +166,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case syncDoneMsg:
 		return a.handleSyncDone(m)
-	case quickAddDoneMsg:
-		return a.handleQuickAddDone(m)
 	case insertDoneMsg:
 		return a.handleInsertDone(m)
 	case patchDoneMsg:
@@ -191,7 +199,7 @@ func (a *App) View() tea.View {
 
 	var body string
 	if a.modal.active() {
-		body = renderModal(a.modal, a.styles, a.width, bodyH)
+		body = renderModal(a.modal, a.now(), a.styles, a.width, bodyH)
 	} else if a.view == viewWeek {
 		body = renderWeekView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, bodyH)
 	} else {
@@ -279,6 +287,8 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.errMsg = ""
 	case "r":
 		return a.triggerSync()
+	case "T":
+		a.modal = openThemeModal(a.themeID)
 	case "a", "n", "e", "d":
 		return a.openWriteModal(msg.String())
 	}
@@ -289,10 +299,6 @@ func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
 	a.errMsg = ""
 	switch key {
 	case "a":
-		if a.writer == nil {
-			a.modal = openCreateModal(a.anchor, a.width)
-			return a, nil
-		}
 		a.modal = openQuickAddModal(a.width)
 	case "n":
 		a.modal = openCreateModal(a.anchor, a.width)
@@ -310,6 +316,9 @@ func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
 
 func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if a.modal.kind == modalTheme {
+		return a.handleThemeModalKey(key)
+	}
 	if key == "esc" {
 		a.modal = modalState{}
 		return a, nil
@@ -334,18 +343,57 @@ func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return a, a.modal.updateFocused(msg)
 }
 
+func (a *App) handleThemeModalKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc", "q":
+		a.applyTheme(a.modal.prevTheme)
+		a.modal = modalState{}
+	case "j", "down":
+		a.shiftTheme(1)
+	case "k", "up":
+		a.shiftTheme(-1)
+	case "enter":
+		th := builtinThemes[a.modal.themeIdx]
+		a.applyTheme(th.ID)
+		a.modal = modalState{}
+		if a.saveTheme != nil {
+			if err := a.saveTheme(th.ID); err != nil {
+				a.errMsg = err.Error()
+				return a, nil
+			}
+		}
+		a.statusMsg = "theme: " + th.Name
+	}
+	return a, nil
+}
+
+func (a *App) shiftTheme(delta int) {
+	n := len(builtinThemes)
+	a.modal.themeIdx = (a.modal.themeIdx + delta + n) % n
+	a.applyTheme(builtinThemes[a.modal.themeIdx].ID)
+}
+
+func (a *App) applyTheme(id string) {
+	th := DefaultTheme()
+	if found, ok := ThemeByID(id); ok {
+		th = found
+	}
+	a.themeID = th.ID
+	a.styles = newStyles(th.palette)
+}
+
 func (a *App) submitModal() (tea.Model, tea.Cmd) {
 	switch a.modal.kind {
 	case modalQuickAdd:
 		text := strings.TrimSpace(a.modal.inputs[0].Value())
-		if text == "" {
-			a.modal.errMsg = "enter event text"
+		res, err := nlp.Parse(text, a.now(), time.Local)
+		if err != nil {
+			a.modal.errMsg = err.Error()
 			return a, nil
 		}
-		calID := a.primaryCalendarID()
-		a.modal = modalState{}
-		a.statusMsg = "adding..."
-		return a, a.quickAddCmd(calID, text)
+		ev := res.Event
+		ev.CalendarID = a.primaryCalendarID()
+		return a.createEvent(ev)
 	case modalCreate:
 		return a.submitCreate()
 	case modalEdit:
@@ -361,13 +409,17 @@ func (a *App) submitCreate() (tea.Model, tea.Cmd) {
 		a.modal.errMsg = err.Error()
 		return a, nil
 	}
+	return a.createEvent(ev)
+}
+
+func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 	a.tempSeq++
 	tempID := fmt.Sprintf("local-%d", a.tempSeq)
 	ev.ID = tempID
 	a.modal = modalState{}
 
 	if a.cache != nil {
-		if err := a.ensureLocalCalendar(calID); err != nil {
+		if err := a.ensureLocalCalendar(ev.CalendarID); err != nil {
 			a.errMsg = err.Error()
 			return a, nil
 		}
@@ -494,15 +546,6 @@ func (a *App) syncCmd() tea.Cmd {
 	}
 }
 
-func (a *App) quickAddCmd(calID, text string) tea.Cmd {
-	writer := a.writer
-	ctx := a.ctx
-	return func() tea.Msg {
-		ev, err := writer.QuickAdd(ctx, calID, text)
-		return quickAddDoneMsg{event: ev, err: err}
-	}
-}
-
 func (a *App) insertCmd(tempID string, ev model.Event) tea.Cmd {
 	writer := a.writer
 	ctx := a.ctx
@@ -547,23 +590,6 @@ func (a *App) handleSyncDone(m syncDoneMsg) (tea.Model, tea.Cmd) {
 		a.lastSync = a.now()
 	}
 	a.reloadFromCache()
-	return a, nil
-}
-
-func (a *App) handleQuickAddDone(m quickAddDoneMsg) (tea.Model, tea.Cmd) {
-	a.statusMsg = ""
-	if m.err != nil {
-		a.errMsg = m.err.Error()
-		return a, nil
-	}
-	a.errMsg = ""
-	if a.cache != nil {
-		if err := a.cache.UpsertEvents(a.ctx, []model.Event{m.event}); err != nil {
-			a.errMsg = err.Error()
-			return a, nil
-		}
-		a.reloadFromCache()
-	}
 	return a, nil
 }
 
@@ -753,7 +779,7 @@ func (a *App) renderHeader() string {
 
 	left := agendaTab + " " + weekTab + " " + a.styles.header.Render(dateLabel)
 	if a.filterActive {
-		left = left + " " + a.filterInput.View()
+		left = left + " " + a.filterInput.View(a.styles)
 	} else if a.filterQuery != "" {
 		left = left + " " + a.styles.statusSync.Render("FILTER: "+a.filterQuery)
 	}
@@ -761,7 +787,7 @@ func (a *App) renderHeader() string {
 }
 
 func (a *App) renderStatusBar() string {
-	hints := "j/k nav  h/l date  t today  1/2 view  / filter  a/n/e/d write  r sync  q quit"
+	hints := "j/k nav  h/l date  t today  1/2 view  / filter  a/n/e/d write  T theme  r sync  q quit"
 	var right string
 	switch {
 	case a.errMsg != "":

@@ -404,4 +404,40 @@ func TestPendingOpsQueue(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("expected local-2 create cancelled on delete, count = %d", n)
 	}
+
+	_, err = cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpUpdate,
+		CalendarID: "primary",
+		EventID:    "srv-1",
+		Event:      model.Event{CalendarID: "primary", ID: "srv-1", Summary: "Edit 1"},
+	})
+	if err != nil {
+		t.Fatalf("enqueue srv-1 update 1: %v", err)
+	}
+	_, err = cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpUpdate,
+		CalendarID: "primary",
+		EventID:    "srv-1",
+		Event:      model.Event{CalendarID: "primary", ID: "srv-1", Summary: "Edit 2"},
+	})
+	if err != nil {
+		t.Fatalf("enqueue srv-1 update 2: %v", err)
+	}
+	ops, err = cache.PendingOps(ctx)
+	if err != nil || len(ops) != 2 || ops[1].Event.Summary != "Edit 2" {
+		t.Fatalf("expected coalesced update with Edit 2, got %+v", ops)
+	}
+
+	_, err = cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpDelete,
+		CalendarID: "primary",
+		EventID:    "local-orphan",
+	})
+	if err != nil {
+		t.Fatalf("enqueue local-orphan delete: %v", err)
+	}
+	n, err = cache.PendingOpCount(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("expected local-orphan delete not enqueued, count = %d", n)
+	}
 }

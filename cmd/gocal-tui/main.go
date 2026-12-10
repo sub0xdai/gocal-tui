@@ -20,6 +20,7 @@ func main() {
 }
 
 func newRootCmd() *cobra.Command {
+	var themeFlag string
 	root := &cobra.Command{
 		Use:           "gocal-tui",
 		Short:         "local-first terminal calendar for Google Calendar",
@@ -27,9 +28,10 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runTUI(cmd.Context())
+			return runTUI(cmd.Context(), themeFlag)
 		},
 	}
+	root.Flags().StringVar(&themeFlag, "theme", "", "TUI theme ID (overrides config and GOCAL_THEME)")
 	root.AddCommand(newAuthCmd(), newAgendaCmd(), newQuickCmd(), newSyncCmd(), newListCmd())
 	return root
 }

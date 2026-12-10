@@ -11,6 +11,7 @@ const appName = "gocal-tui"
 type Paths struct {
 	ConfigDir       string
 	DataDir         string
+	ConfigPath      string
 	CredentialsPath string
 	TokenPath       string
 	CachePath       string
@@ -30,6 +31,7 @@ func Load() (Paths, error) {
 	paths := Paths{
 		ConfigDir:       configDir,
 		DataDir:         dataDir,
+		ConfigPath:      filepath.Join(configDir, "config.json"),
 		CredentialsPath: filepath.Join(configDir, "credentials.json"),
 		TokenPath:       filepath.Join(configDir, "token.json"),
 		CachePath:       filepath.Join(dataDir, "cache.db"),

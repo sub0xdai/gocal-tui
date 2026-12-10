@@ -37,6 +37,9 @@ type styles struct {
 	statusKey        lipgloss.Style
 	statusError      lipgloss.Style
 	statusSync       lipgloss.Style
+	inputMuted       lipgloss.Style
+	inputCursor      lipgloss.Style
+	inputValue       lipgloss.Style
 }
 
 type palette struct {
@@ -51,22 +54,7 @@ type palette struct {
 	black  color.Color
 }
 
-func defaultPalette() palette {
-	return palette{
-		fg:     lipgloss.Color("#e8e8e8"),
-		bright: lipgloss.Color("#ffffff"),
-		muted:  lipgloss.Color("#7a7a7a"),
-		border: lipgloss.Color("#3a3a3a"),
-		accent: lipgloss.Color("#00e5a0"),
-		danger: lipgloss.Color("#ff5f5f"),
-		bgSel:  lipgloss.Color("#242424"),
-		bgBar:  lipgloss.Color("#141414"),
-		black:  lipgloss.Color("#000000"),
-	}
-}
-
-func newStyles() styles {
-	p := defaultPalette()
+func newStyles(p palette) styles {
 	s := styles{
 		header:       lipgloss.NewStyle().Foreground(p.fg).Background(p.bgBar).Padding(0, 1),
 		headerActive: lipgloss.NewStyle().
@@ -110,4 +98,7 @@ func applyOverlayStyles(s *styles, p palette) {
 	s.statusKey = lipgloss.NewStyle().Foreground(p.bright).Bold(true)
 	s.statusError = lipgloss.NewStyle().Foreground(p.danger).Bold(true)
 	s.statusSync = lipgloss.NewStyle().Foreground(p.accent)
+	s.inputMuted = lipgloss.NewStyle().Foreground(p.muted)
+	s.inputCursor = lipgloss.NewStyle().Foreground(p.black).Background(p.accent)
+	s.inputValue = lipgloss.NewStyle().Foreground(p.bright)
 }

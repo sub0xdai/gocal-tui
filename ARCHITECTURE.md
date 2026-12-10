@@ -6,13 +6,14 @@ Dependencies point one way only. No package imports a package above it in this l
 
 | Package | Owns | Imports |
 |---|---|---|
-| `internal/config` | XDG paths and env overrides | stdlib |
+| `internal/config` | XDG paths, `config.json` settings, and env overrides | stdlib |
 | `internal/model` | `Calendar`, `Event`, `EventQuery`, `EventPage`, `SyncState` | stdlib |
+| `internal/nlp` | Local offline natural-language event parser | `model` |
 | `internal/store` | SQLite schema, migrations, and queries | `model` |
 | `internal/auth` | OAuth2 loopback flow and token file | `config` |
 | `internal/gcal` | Google Calendar v3 calls, API to `model` conversion | `model` |
 | `internal/sync` | Sync policy: sync token, window, 410 recovery | `model` |
-| `internal/tui` | Bubble Tea views, keymap, styles | `model`, `sync` |
+| `internal/tui` | Bubble Tea views, keymap, themes, styles | `model`, `nlp`, `sync` |
 | `cmd/gocal-tui` | Cobra wiring, exit codes, stdout formatting | all of the above |
 
 Interfaces are declared by the consumer, not the producer.

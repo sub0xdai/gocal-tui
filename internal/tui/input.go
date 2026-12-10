@@ -2,7 +2,6 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
 type textInput struct {
@@ -95,12 +94,10 @@ func (t textInput) Update(msg tea.Msg) (textInput, tea.Cmd) {
 	return t, nil
 }
 
-func (t textInput) View() string {
-	muted := lipgloss.NewStyle().Foreground(lipgloss.Color("#7a7a7a"))
-	cur := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#000000")).
-		Background(lipgloss.Color("#00e5a0"))
-	valSt := lipgloss.NewStyle().Foreground(lipgloss.Color("#ffffff"))
+func (t textInput) View(st styles) string {
+	muted := st.inputMuted
+	cur := st.inputCursor
+	valSt := st.inputValue
 
 	if len(t.value) == 0 && !t.focused {
 		return t.Prompt + muted.Render(truncateRunes(t.Placeholder, t.width))

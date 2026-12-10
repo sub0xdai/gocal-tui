@@ -14,6 +14,7 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/config"
 	"github.com/sub0xdai/gocal-tui/internal/gcal"
 	"github.com/sub0xdai/gocal-tui/internal/model"
+	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
 	"github.com/sub0xdai/gocal-tui/internal/tui"
@@ -21,7 +22,7 @@ import (
 
 const staleThreshold = 15 * time.Minute
 
-func runTUI(ctx context.Context) error {
+func runTUI(ctx context.Context, themeFlag string) error {
 	paths, cache, err := openStore()
 	if err != nil {
 		return err
@@ -36,7 +37,25 @@ func runTUI(ctx context.Context) error {
 		syncer = sync.New(cache, client).WithQueue(cache, client)
 		writer = client
 	}
-	return tui.Run(ctx, cache, syncer, writer)
+	themeID := resolveTheme(paths.ConfigPath, themeFlag)
+	opts := tui.Options{
+		Theme: themeID,
+		SaveTheme: func(id string) error {
+			return config.SaveSettings(paths.ConfigPath, config.Settings{Theme: id})
+		},
+	}
+	return tui.Run(ctx, cache, syncer, writer, opts)
+}
+
+func resolveTheme(configPath, flagVal string) string {
+	if s := strings.TrimSpace(flagVal); s != "" {
+		return s
+	}
+	settings, err := config.LoadSettings(configPath)
+	if err != nil {
+		return ""
+	}
+	return settings.Theme
 }
 
 func newAuthCmd() *cobra.Command {
@@ -135,42 +154,77 @@ func newQuickCmd() *cobra.Command {
 		Short: "create an event from natural language",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			now := time.Now()
+			parsed, err := nlp.Parse(args[0], now, time.Local)
+			if err != nil {
+				return err
+			}
 			paths, cache, err := openStore()
 			if err != nil {
 				return err
 			}
 			defer cache.Close()
-			client, err := newGCalClient(cmd.Context(), paths)
-			if errors.Is(err, auth.ErrTokenMissing) {
-				if loginErr := auth.Login(cmd.Context(), paths, auth.LoginOptions{}); loginErr != nil {
-					return loginErr
-				}
-				client, err = newGCalClient(cmd.Context(), paths)
-			}
-			if err != nil {
+			if err := ensureCalendarRow(cmd.Context(), cache, calendarID); err != nil {
 				return err
 			}
-			ev, err := client.QuickAdd(cmd.Context(), calendarID, args[0])
-			if err != nil {
-				return err
-			}
-			if err := ensureCalendarRow(cmd.Context(), cache, ev.CalendarID); err != nil {
-				return err
-			}
-			if err := cache.UpsertEvents(cmd.Context(), []model.Event{ev}); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"created: %s (%s)\n",
-				ev.Summary,
-				formatEventTime(ev, time.Local),
-			)
-			return err
+			ev := parsed.Event
+			ev.CalendarID = calendarID
+			return saveQuickEvent(cmd.Context(), cmd.OutOrStdout(), paths, cache, ev, now)
 		},
 	}
 	cmd.Flags().StringVar(&calendarID, "calendar", "primary", "target calendar ID")
 	return cmd
+}
+
+func saveQuickEvent(
+	ctx context.Context,
+	w io.Writer,
+	paths config.Paths,
+	cache *store.Store,
+	ev model.Event,
+	now time.Time,
+) error {
+	client, err := newGCalClient(ctx, paths)
+	if err == nil {
+		created, insertErr := client.Insert(ctx, ev)
+		if insertErr != nil {
+			return insertErr
+		}
+		if err := cache.UpsertEvents(ctx, []model.Event{created}); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(
+			w,
+			"created: %s (%s)\n",
+			created.Summary,
+			formatEventTime(created, time.Local),
+		)
+		return err
+	}
+	if !errors.Is(err, auth.ErrTokenMissing) && !errors.Is(err, auth.ErrCredentialsMissing) {
+		return err
+	}
+	ev.ID = fmt.Sprintf("local-%d", now.UnixNano())
+	if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
+		return err
+	}
+	_, err = cache.EnqueueOp(ctx, model.PendingOp{
+		Kind:       model.OpCreate,
+		CalendarID: ev.CalendarID,
+		EventID:    ev.ID,
+		Event:      ev,
+		CreatedAt:  now.UTC(),
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(
+		w,
+		"created (local): %s (%s)\n",
+		ev.Summary,
+		formatEventTime(ev, time.Local),
+	)
+	return err
 }
 
 func newSyncCmd() *cobra.Command {

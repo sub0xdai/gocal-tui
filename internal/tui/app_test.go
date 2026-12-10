@@ -100,14 +100,9 @@ func (f *fakeSyncer) Full(ctx context.Context) (sync.Result, error) {
 }
 
 type fakeWriter struct {
-	quickAddFn func(ctx context.Context, calID, text string) (model.Event, error)
-	insertFn   func(ctx context.Context, ev model.Event) (model.Event, error)
-	patchFn    func(ctx context.Context, ev model.Event) (model.Event, error)
-	deleteFn   func(ctx context.Context, calID, evID string) error
-}
-
-func (f *fakeWriter) QuickAdd(ctx context.Context, calID, text string) (model.Event, error) {
-	return f.quickAddFn(ctx, calID, text)
+	insertFn func(ctx context.Context, ev model.Event) (model.Event, error)
+	patchFn  func(ctx context.Context, ev model.Event) (model.Event, error)
+	deleteFn func(ctx context.Context, calID, evID string) error
 }
 
 func (f *fakeWriter) Insert(ctx context.Context, ev model.Event) (model.Event, error) {
@@ -209,7 +204,7 @@ func TestInstantLoadAndInitSync(t *testing.T) {
 		},
 	}
 
-	app := newApp(context.Background(), cache, syncer, nil, func() time.Time { return now })
+	app := newApp(context.Background(), cache, syncer, nil, func() time.Time { return now }, Options{})
 	if len(app.visible) != 1 || app.visible[0].Summary != "Standup" {
 		t.Fatalf("expected instant load of 1 cached event, got %d", len(app.visible))
 	}
@@ -237,7 +232,7 @@ func TestNavigationViewSwitchAndResize(t *testing.T) {
 	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
 	cals, evs := sampleEvents(now)
 	cache := newFakeCache(cals, evs)
-	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now })
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
 
 	app.Update(keyPress("j"))
 	if app.cursor != 1 {
@@ -292,7 +287,7 @@ func TestFilterAndClear(t *testing.T) {
 	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
 	cals, evs := sampleEvents(now)
 	cache := newFakeCache(cals, evs)
-	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now })
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
 
 	app.Update(keyPress("/"))
 	typeString(app, "design")
@@ -322,7 +317,7 @@ func TestManualRefreshAndErrorSurfacing(t *testing.T) {
 		},
 	}
 
-	app := newApp(context.Background(), cache, syncer, nil, func() time.Time { return now })
+	app := newApp(context.Background(), cache, syncer, nil, func() time.Time { return now }, Options{})
 	_, cmd := app.Update(keyPress("r"))
 	if cmd == nil {
 		t.Fatal("expected sync cmd on r")
@@ -339,8 +334,8 @@ func TestManualRefreshAndErrorSurfacing(t *testing.T) {
 	}
 
 	app.Update(keyPress("a"))
-	if app.modal.kind != modalCreate {
-		t.Fatalf("expected 'a' to open create modal in local mode, got %v", app.modal.kind)
+	if app.modal.kind != modalQuickAdd {
+		t.Fatalf("expected 'a' to open quick-add modal in local mode, got %v", app.modal.kind)
 	}
 }
 
@@ -348,41 +343,120 @@ func TestQuickAddModal(t *testing.T) {
 	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
 	cals, evs := sampleEvents(now)
 	cache := newFakeCache(cals, evs)
-	created := model.Event{
-		CalendarID: "primary",
-		ID:         "srv-qa-1",
-		Summary:    "Coffee with Sam",
-		Kind:       model.Timed,
-		Start:      now.Add(4 * time.Hour),
-		End:        now.Add(5 * time.Hour),
-		Status:     model.Confirmed,
-	}
+	var inserted model.Event
 	writer := &fakeWriter{
-		quickAddFn: func(ctx context.Context, calID, text string) (model.Event, error) {
-			if calID != "primary" || text != "Coffee tomorrow" {
-				t.Fatalf("unexpected quickadd args: %q %q", calID, text)
-			}
-			return created, nil
+		insertFn: func(ctx context.Context, ev model.Event) (model.Event, error) {
+			inserted = ev
+			ev.ID = "srv-qa-1"
+			return ev, nil
 		},
 	}
 
-	app := newApp(context.Background(), cache, nil, writer, func() time.Time { return now })
+	app := newApp(
+		context.Background(), cache, nil, writer, func() time.Time { return now }, Options{},
+	)
 	app.Update(keyPress("a"))
 	if app.modal.kind != modalQuickAdd {
 		t.Fatal("expected quick-add modal")
 	}
-	typeString(app, "Coffee tomorrow")
+	typeString(app, "Coffee with Sam tomorrow 10am for 45m @Blue Bottle")
+	preview := app.View().Content
+	for _, want := range []string{"PREVIEW", "Coffee with Sam", "10:00-10:45", "Blue Bottle"} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("expected %q in quick-add preview:\n%s", want, preview)
+		}
+	}
+
 	_, cmd := app.Update(keyPress("enter"))
 	if cmd == nil {
-		t.Fatal("expected quick-add command")
+		t.Fatal("expected insert command from quick-add")
 	}
 	app.Update(cmd())
 
+	if inserted.Summary != "Coffee with Sam" || inserted.Location != "Blue Bottle" {
+		t.Fatalf("unexpected inserted event: %+v", inserted)
+	}
 	if _, ok := cache.events["primary/srv-qa-1"]; !ok {
 		t.Fatal("expected quick-added event in cache")
 	}
 	if len(app.visible) != 4 {
 		t.Fatalf("expected 4 visible events, got %d", len(app.visible))
+	}
+}
+
+func TestQuickAddOfflineLocalNLP(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cache := newFakeCache(nil, nil)
+	app := newApp(
+		context.Background(), cache, nil, nil, func() time.Time { return now }, Options{},
+	)
+
+	app.Update(keyPress("a"))
+	app.Update(keyPress("enter"))
+	if app.modal.kind != modalQuickAdd || app.modal.errMsg == "" {
+		t.Fatal("expected empty quick-add to stay open with error")
+	}
+
+	typeString(app, "Dentist tomorrow 2pm @Clinic")
+	app.Update(keyPress("enter"))
+	if app.modal.active() {
+		t.Fatalf("expected modal closed, err=%q", app.modal.errMsg)
+	}
+	if len(cache.events) != 1 || len(cache.ops) != 1 || cache.ops[0].Kind != model.OpCreate {
+		t.Fatalf(
+			"expected 1 local event and 1 pending op, got %d / %d",
+			len(cache.events), len(cache.ops),
+		)
+	}
+	ev := cache.ops[0].Event
+	if ev.Summary != "Dentist" || ev.Location != "Clinic" || ev.Kind != model.Timed {
+		t.Fatalf("unexpected parsed offline event: %+v", ev)
+	}
+}
+
+func TestThemePickerLivePreviewPersistAndCancel(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cache := newFakeCache(nil, nil)
+	var saved string
+	opts := Options{
+		Theme: "brutalist",
+		SaveTheme: func(id string) error {
+			saved = id
+			return nil
+		},
+	}
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, opts)
+
+	app.Update(keyPress("T"))
+	if app.modal.kind != modalTheme {
+		t.Fatal("expected theme modal on T")
+	}
+	if !strings.Contains(app.View().Content, "SELECT THEME") {
+		t.Fatal("expected theme modal title in view")
+	}
+
+	app.Update(keyPress("j"))
+	if app.themeID != "catppuccin" {
+		t.Fatalf("expected live preview catppuccin, got %q", app.themeID)
+	}
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if app.themeID != "gruvbox" {
+		t.Fatalf("expected wheel down preview gruvbox, got %q", app.themeID)
+	}
+	app.Update(keyPress("esc"))
+	if app.themeID != "brutalist" || saved != "" {
+		t.Fatalf("expected revert to brutalist on esc, got theme=%q saved=%q", app.themeID, saved)
+	}
+
+	app.Update(keyPress("T"))
+	app.Update(keyPress("j"))
+	app.Update(keyPress("j"))
+	app.Update(keyPress("enter"))
+	if app.themeID != "gruvbox" || saved != "gruvbox" {
+		t.Fatalf("expected saved gruvbox, got theme=%q saved=%q", app.themeID, saved)
+	}
+	if !strings.Contains(app.statusMsg, "Gruvbox") {
+		t.Fatalf("expected theme status message, got %q", app.statusMsg)
 	}
 }
 
@@ -397,7 +471,9 @@ func TestCreateOptimisticReconcileAndRollback(t *testing.T) {
 		},
 	}
 
-	app := newApp(context.Background(), cache, nil, writer, func() time.Time { return now })
+	app := newApp(
+		context.Background(), cache, nil, writer, func() time.Time { return now }, Options{},
+	)
 	app.Update(keyPress("n"))
 	typeString(app, "Sprint Planning")
 	_, cmd := app.Update(keyPress("enter"))
@@ -447,7 +523,9 @@ func TestEditAndDeleteWithRollback(t *testing.T) {
 		},
 	}
 
-	app := newApp(context.Background(), cache, nil, writer, func() time.Time { return now })
+	app := newApp(
+		context.Background(), cache, nil, writer, func() time.Time { return now }, Options{},
+	)
 	app.Update(keyPress("e"))
 	if app.modal.kind != modalEdit {
 		t.Fatal("expected edit modal")
@@ -490,7 +568,9 @@ func TestMouseSupport(t *testing.T) {
 	cals, evs := sampleEvents(now)
 	cache := newFakeCache(cals, evs)
 	writer := &fakeWriter{}
-	app := newApp(context.Background(), cache, nil, writer, func() time.Time { return now })
+	app := newApp(
+		context.Background(), cache, nil, writer, func() time.Time { return now }, Options{},
+	)
 	app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	if app.View().MouseMode != tea.MouseModeCellMotion {
@@ -542,7 +622,7 @@ func TestMouseSupport(t *testing.T) {
 func TestOfflineLocalFirstWritesAndPendingCounter(t *testing.T) {
 	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
 	cache := newFakeCache(nil, nil)
-	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now })
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
 
 	app.Update(keyPress("n"))
 	if app.modal.kind != modalCreate {

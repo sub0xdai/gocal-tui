@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sub0xdai/gocal-tui/internal/config"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 )
@@ -135,5 +137,70 @@ func TestIsCacheStale(t *testing.T) {
 	}
 	if !isCacheStale(ctx, cache, now.Add(30*time.Minute)) {
 		t.Fatal("expired sync state should be stale")
+	}
+}
+
+func TestResolveThemePrecedence(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	if err := config.SaveSettings(cfgPath, config.Settings{Theme: "nord"}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+
+	t.Setenv("GOCAL_THEME", "")
+	if got := resolveTheme(cfgPath, ""); got != "nord" {
+		t.Fatalf("from config = %q, want nord", got)
+	}
+
+	t.Setenv("GOCAL_THEME", "gruvbox")
+	if got := resolveTheme(cfgPath, ""); got != "gruvbox" {
+		t.Fatalf("from env = %q, want gruvbox", got)
+	}
+
+	if got := resolveTheme(cfgPath, "catppuccin"); got != "catppuccin" {
+		t.Fatalf("from flag = %q, want catppuccin", got)
+	}
+}
+
+func TestQuickListAndAgendaOfflineCLI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	t.Setenv("GOCAL_CREDENTIALS_PATH", filepath.Join(tmp, "missing-creds.json"))
+
+	var out bytes.Buffer
+	cmd := newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"quick", "Team sync today 14:00 for 30m @Room 2"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("quick offline: %v (%s)", err, out.String())
+	}
+	if !strings.Contains(out.String(), "created (local): Team sync (14:00-14:30)") {
+		t.Fatalf("unexpected quick output: %q", out.String())
+	}
+
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"agenda", "--offline"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("agenda offline: %v", err)
+	}
+	if !strings.Contains(out.String(), "Team sync [Room 2]") {
+		t.Fatalf("expected event in agenda output:\n%s", out.String())
+	}
+
+	out.Reset()
+	cmd = newRootCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"list"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if !strings.Contains(out.String(), "primary") {
+		t.Fatalf("expected primary calendar in list output:\n%s", out.String())
 	}
 }

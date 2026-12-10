@@ -190,9 +190,14 @@ func renderDockedBox(title, footer string, body []string, st styles, width int) 
 	maxRowW := maxInt(innerW-4, 4)
 	clip := lipgloss.NewStyle().MaxWidth(maxRowW)
 
+	tl, tr, bl, br := "┌", "┐", "└", "┘"
+	if st.rounded {
+		tl, tr, bl, br = "╭", "╮", "╰", "╯"
+	}
+
 	titleSeg := " " + st.modalTitle.Render(title) + " "
 	topFill := maxInt(innerW-1-lipgloss.Width(titleSeg), 1)
-	top := b.Render("┌─") + titleSeg + b.Render(strings.Repeat("─", topFill)+"┐")
+	top := b.Render(tl+"─") + titleSeg + b.Render(strings.Repeat("─", topFill)+tr)
 
 	lines := make([]string, 0, len(body)+2)
 	lines = append(lines, top)
@@ -205,7 +210,7 @@ func renderDockedBox(title, footer string, body []string, st styles, width int) 
 	footClip := lipgloss.NewStyle().MaxWidth(maxInt(innerW-5, 4)).Render(st.modalHint.Render(footer))
 	footSeg := " " + footClip + " "
 	botFill := maxInt(innerW-2-lipgloss.Width(footSeg), 1)
-	bot := b.Render("└"+strings.Repeat("─", botFill)) + footSeg + b.Render("──┘")
+	bot := b.Render(bl+strings.Repeat("─", botFill)) + footSeg + b.Render("──"+br)
 	lines = append(lines, bot)
 	return strings.Join(lines, "\n")
 }

@@ -92,7 +92,7 @@ func buildAgendaRows(
 	rows = append(
 		rows,
 		agendaRow{text: hdr + st.itemMuted.Render(countStr), evIdx: -1},
-		agendaRow{text: st.itemMuted.Render(strings.Repeat("-", minInt(innerW, 40))), evIdx: -1},
+		agendaRow{text: st.divider.Render(strings.Repeat("─", minInt(innerW, 40))), evIdx: -1},
 	)
 
 	cursorRow := 0
@@ -218,7 +218,7 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 
 	lines := []string{
 		st.detailTitle.Render(truncateRunes(eventTitle(*ev), innerW)),
-		st.itemMuted.Render(strings.Repeat("-", minInt(innerW, 40))),
+		st.divider.Render(strings.Repeat("─", minInt(innerW, 40))),
 		detailField("WHEN", formatDetailTime(*ev), innerW, st.detailLabel, st.detailValue),
 	}
 

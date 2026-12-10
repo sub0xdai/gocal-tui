@@ -455,12 +455,12 @@ func TestThemePickerLivePreviewPersistAndCancel(t *testing.T) {
 	}
 
 	app.Update(keyPress("j"))
-	if app.themeID != "catppuccin" {
-		t.Fatalf("expected live preview catppuccin, got %q", app.themeID)
+	if app.themeID != "nord" {
+		t.Fatalf("expected live preview nord, got %q", app.themeID)
 	}
 	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if app.themeID != "gruvbox" {
-		t.Fatalf("expected wheel down preview gruvbox, got %q", app.themeID)
+	if app.themeID != "catppuccin" {
+		t.Fatalf("expected wheel down preview catppuccin, got %q", app.themeID)
 	}
 	app.Update(keyPress("esc"))
 	if app.themeID != "brutalist" || saved != "" {
@@ -469,25 +469,35 @@ func TestThemePickerLivePreviewPersistAndCancel(t *testing.T) {
 
 	app.Update(keyPress("T"))
 	app.Update(keyPress("j"))
-	app.Update(keyPress("j"))
 	app.Update(keyPress("enter"))
-	if app.themeID != "gruvbox" || saved != "gruvbox" {
-		t.Fatalf("expected saved gruvbox, got theme=%q saved=%q", app.themeID, saved)
+	if app.themeID != "nord" || saved != "nord" {
+		t.Fatalf("expected saved nord, got theme=%q saved=%q", app.themeID, saved)
 	}
-	if !strings.Contains(app.statusMsg, "Gruvbox") {
+	if !strings.Contains(app.statusMsg, "Nord") {
 		t.Fatalf("expected theme status message, got %q", app.statusMsg)
 	}
 
 	if th, ok := ThemeByID("monochrome"); !ok || th.ID != "brutalist" {
 		t.Fatalf("expected monochrome alias to resolve brutalist, got %+v ok=%v", th, ok)
 	}
+	if th, ok := ThemeByID("koda"); !ok || th.ID != "koda" {
+		t.Fatalf("expected koda theme, got %+v ok=%v", th, ok)
+	}
 	if th, ok := ThemeByID("terminal"); !ok || th.ID != "terminal" {
 		t.Fatalf("expected terminal theme, got %+v ok=%v", th, ok)
 	}
+	app.Update(keyPress("a"))
 	for _, th := range Themes() {
 		app.applyTheme(th.ID)
-		if app.View().Content == "" {
+		out := app.View().Content
+		if out == "" {
 			t.Fatalf("empty view for theme %q", th.ID)
+		}
+		if th.palette.rounded && !strings.Contains(out, "╭") {
+			t.Fatalf("expected rounded corners for theme %q", th.ID)
+		}
+		if !th.palette.rounded && !strings.Contains(out, "┌") {
+			t.Fatalf("expected sharp corners for theme %q", th.ID)
 		}
 	}
 }

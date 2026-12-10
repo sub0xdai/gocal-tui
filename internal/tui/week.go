@@ -84,7 +84,7 @@ func renderWeekColumn(
 		colStyle = st.weekColToday
 	}
 
-	lines := []string{hdr, st.itemMuted.Render(strings.Repeat("-", innerW))}
+	lines := []string{hdr, st.divider.Render(strings.Repeat("─", innerW))}
 	dayEnd := day.AddDate(0, 0, 1)
 
 	for i, ev := range events {

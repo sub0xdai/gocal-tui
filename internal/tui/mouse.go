@@ -17,13 +17,6 @@ func (a *App) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 			case tea.MouseWheelDown:
 				a.shiftTheme(1)
 			}
-			return a, nil
-		}
-		switch m.Button {
-		case tea.MouseWheelUp:
-			return a, a.modal.shiftFocus(-1)
-		case tea.MouseWheelDown:
-			return a, a.modal.shiftFocus(1)
 		}
 		return a, nil
 	}

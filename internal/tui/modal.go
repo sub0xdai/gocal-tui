@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,36 +15,17 @@ type modalKind int
 
 const (
 	modalNone modalKind = iota
-	modalQuickAdd
-	modalCreate
+	modalAdd
 	modalEdit
+	modalNotes
 	modalDelete
 	modalTheme
+	modalHelp
 )
-
-const (
-	fieldTitle = iota
-	fieldDate
-	fieldStart
-	fieldEnd
-	fieldLocation
-	fieldDescription
-	fieldCount
-)
-
-var formLabels = [fieldCount]string{
-	"Title",
-	"Date (YYYY-MM-DD)",
-	"Start (HH:MM, blank=all day)",
-	"End (HH:MM)",
-	"Location",
-	"Description",
-}
 
 type modalState struct {
 	kind      modalKind
-	inputs    []textInput
-	focus     int
+	input     textInput
 	target    model.Event
 	themeIdx  int
 	prevTheme string
@@ -56,55 +36,43 @@ func (m modalState) active() bool {
 	return m.kind != modalNone
 }
 
-func openQuickAddModal(width int) modalState {
-	w := minInt(maxInt(width-16, 24), 56)
-	ti := newInput("Lunch with Alex tomorrow 12:30", "", w)
-	ti.Focus()
-	return modalState{
-		kind:   modalQuickAdd,
-		inputs: []textInput{ti},
-		focus:  0,
-	}
+func (m modalState) isDocked() bool {
+	return m.kind == modalAdd ||
+		m.kind == modalEdit ||
+		m.kind == modalNotes ||
+		m.kind == modalDelete
 }
 
-func openCreateModal(anchor time.Time, width int) modalState {
-	w := minInt(maxInt(width-16, 24), 56)
-	local := anchor.In(time.Local)
-	inputs := make([]textInput, fieldCount)
-	inputs[fieldTitle] = newInput("Event title", "", w)
-	inputs[fieldDate] = newInput("YYYY-MM-DD", local.Format("2006-01-02"), w)
-	inputs[fieldStart] = newInput("HH:MM", "09:00", w)
-	inputs[fieldEnd] = newInput("HH:MM", "10:00", w)
-	inputs[fieldLocation] = newInput("Optional location", "", w)
-	inputs[fieldDescription] = newInput("Optional description", "", w)
-	inputs[fieldTitle].Focus()
+func openAddModal(width int) modalState {
+	w := maxInt(width-10, 24)
+	ti := newInput("", "", w)
+	ti.Focus()
 	return modalState{
-		kind:   modalCreate,
-		inputs: inputs,
-		focus:  fieldTitle,
+		kind:  modalAdd,
+		input: ti,
 	}
 }
 
 func openEditModal(ev model.Event, width int) modalState {
-	w := minInt(maxInt(width-16, 24), 56)
-	startStr := ""
-	endStr := ""
-	if ev.Kind != model.AllDay {
-		startStr = ev.Start.In(time.Local).Format("15:04")
-		endStr = ev.End.In(time.Local).Format("15:04")
-	}
-	inputs := make([]textInput, fieldCount)
-	inputs[fieldTitle] = newInput("Event title", ev.Summary, w)
-	inputs[fieldDate] = newInput("YYYY-MM-DD", ev.Start.In(time.Local).Format("2006-01-02"), w)
-	inputs[fieldStart] = newInput("HH:MM", startStr, w)
-	inputs[fieldEnd] = newInput("HH:MM", endStr, w)
-	inputs[fieldLocation] = newInput("Optional location", ev.Location, w)
-	inputs[fieldDescription] = newInput("Optional description", ev.Description, w)
-	inputs[fieldTitle].Focus()
+	w := maxInt(width-10, 24)
+	initial := nlp.Format(ev, time.Local)
+	ti := newInput("", initial, w)
+	ti.Focus()
 	return modalState{
 		kind:   modalEdit,
-		inputs: inputs,
-		focus:  fieldTitle,
+		input:  ti,
+		target: ev,
+	}
+}
+
+func openNotesModal(ev model.Event, width int) modalState {
+	w := maxInt(width-10, 24)
+	oneLine := strings.Join(strings.Fields(ev.Description), " ")
+	ti := newInput("Type notes for this event...", oneLine, w)
+	ti.Focus()
+	return modalState{
+		kind:   modalNotes,
+		input:  ti,
 		target: ev,
 	}
 }
@@ -124,178 +92,127 @@ func openThemeModal(currentID string) modalState {
 	}
 }
 
-func (m *modalState) shiftFocus(delta int) tea.Cmd {
-	if len(m.inputs) == 0 {
-		return nil
-	}
-	m.inputs[m.focus].Blur()
-	m.focus = (m.focus + delta + len(m.inputs)) % len(m.inputs)
-	return m.inputs[m.focus].Focus()
-}
-
-func (m *modalState) updateFocused(msg tea.Msg) tea.Cmd {
-	if m.focus < 0 || m.focus >= len(m.inputs) {
+func (m *modalState) updateInput(msg tea.Msg) tea.Cmd {
+	if m.kind != modalAdd && m.kind != modalEdit && m.kind != modalNotes {
 		return nil
 	}
 	var cmd tea.Cmd
-	m.inputs[m.focus], cmd = m.inputs[m.focus].Update(msg)
+	m.input, cmd = m.input.Update(msg)
+	m.errMsg = ""
 	return cmd
 }
 
-func parseEventForm(
-	m modalState,
-	calendarID string,
-	existing model.Event,
-	loc *time.Location,
-) (model.Event, error) {
-	if len(m.inputs) < fieldCount {
-		return model.Event{}, errors.New("incomplete form")
-	}
-	title := strings.TrimSpace(m.inputs[fieldTitle].Value())
-	if title == "" {
-		return model.Event{}, errors.New("title is required")
-	}
-	dateStr := strings.TrimSpace(m.inputs[fieldDate].Value())
-	day, err := time.ParseInLocation("2006-01-02", dateStr, loc)
-	if err != nil {
-		return model.Event{}, errors.New("date must be YYYY-MM-DD")
-	}
-
-	startStr := strings.TrimSpace(m.inputs[fieldStart].Value())
-	endStr := strings.TrimSpace(m.inputs[fieldEnd].Value())
-	kind, startTime, endTime, err := parseEventTimes(day, startStr, endStr, loc)
-	if err != nil {
-		return model.Event{}, err
-	}
-
-	ev := existing
-	if ev.CalendarID == "" {
-		ev.CalendarID = calendarID
-	}
-	ev.Summary = title
-	ev.Kind = kind
-	ev.Start = startTime
-	ev.End = endTime
-	ev.Location = strings.TrimSpace(m.inputs[fieldLocation].Value())
-	ev.Description = strings.TrimSpace(m.inputs[fieldDescription].Value())
-	ev.Status = model.Confirmed
-	return ev, nil
-}
-
-func parseEventTimes(
-	day time.Time,
-	startStr, endStr string,
-	loc *time.Location,
-) (model.Kind, time.Time, time.Time, error) {
-	if startStr == "" && endStr == "" {
-		s := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
-		return model.AllDay, s, s.AddDate(0, 0, 1), nil
-	}
-	st, err := time.Parse("15:04", startStr)
-	if err != nil {
-		return "", time.Time{}, time.Time{}, errors.New("start must be HH:MM")
-	}
-	et, err := time.Parse("15:04", endStr)
-	if err != nil {
-		return "", time.Time{}, time.Time{}, errors.New("end must be HH:MM")
-	}
-	startTime := time.Date(day.Year(), day.Month(), day.Day(), st.Hour(), st.Minute(), 0, 0, loc)
-	endTime := time.Date(day.Year(), day.Month(), day.Day(), et.Hour(), et.Minute(), 0, 0, loc)
-	if !endTime.After(startTime) {
-		return "", time.Time{}, time.Time{}, errors.New("end must be after start")
-	}
-	return model.Timed, startTime, endTime, nil
-}
-
-func renderModal(m modalState, now time.Time, st styles, width, height int) string {
-	boxW := minInt(maxInt(width-8, 30), 66)
-	var lines []string
+func renderDockedModal(m modalState, now time.Time, st styles, width int) string {
+	boxW := maxInt(width, 32)
+	innerW := maxInt(boxW-6, 20)
 
 	switch m.kind {
-	case modalQuickAdd:
-		lines = renderQuickAddLines(m, now, st, boxW-6)
-	case modalCreate, modalEdit:
-		lines = renderFormLines(m, st)
+	case modalAdd, modalEdit:
+		title := "ADD EVENT"
+		if m.kind == modalEdit {
+			title = "EDIT EVENT"
+		}
+		m.input.SetWidth(innerW - 2)
+		body := []string{
+			"",
+			m.input.View(st),
+			"",
+			renderComposerPreview(m, now, st, innerW),
+		}
+		return renderDockedBox(title, "[enter] save · [esc] cancel", body, st, boxW)
+	case modalNotes:
+		m.input.SetWidth(innerW - 2)
+		body := []string{
+			st.itemMuted.Render("Event: ") +
+				st.detailValue.Render(truncateRunes(eventTitle(m.target), innerW-7)),
+			"",
+			m.input.View(st),
+		}
+		return renderDockedBox("NOTES", "[enter] save · [esc] cancel", body, st, boxW)
 	case modalDelete:
-		prompt := fmt.Sprintf("Delete %q?", eventTitle(m.target))
-		lines = append(lines,
-			st.modalTitle.Render("DELETE EVENT"),
-			"",
-			st.detailValue.Render(truncateRunes(prompt, boxW-6)),
-			st.itemMuted.Render(formatDetailTime(m.target)),
-			"",
-			st.modalHint.Render("[y] confirm delete   [n/esc] cancel"),
+		prompt := fmt.Sprintf(
+			"Delete %q (%s)?",
+			eventTitle(m.target),
+			formatDetailTime(m.target),
 		)
-	case modalTheme:
-		lines = renderThemeLines(m, st, boxW-6)
+		body := []string{
+			st.detailValue.Render(truncateRunes(prompt, innerW)),
+		}
+		return renderDockedBox("DELETE EVENT", "[y] confirm · [n/esc] cancel", body, st, boxW)
 	}
+	return ""
+}
 
+func renderComposerPreview(m modalState, now time.Time, st styles, innerW int) string {
 	if m.errMsg != "" {
-		lines = append(lines, "", st.modalError.Render(m.errMsg))
+		return st.modalError.Render(truncateRunes(m.errMsg, innerW))
 	}
-
-	box := st.modalBox.Width(boxW).Render(strings.Join(lines, "\n"))
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, box)
-}
-
-func renderQuickAddLines(m modalState, now time.Time, st styles, innerW int) []string {
-	lines := []string{
-		st.modalTitle.Render("QUICK ADD"),
-		"",
-		st.modalLabelActive.Render("Natural language event"),
-		m.inputs[0].View(st),
-		"",
-	}
-	raw := strings.TrimSpace(m.inputs[0].Value())
+	raw := strings.TrimSpace(m.input.Value())
 	if raw == "" {
-		lines = append(
-			lines,
-			st.modalHint.Render("e.g. Lunch with Alex tomorrow 12:30 for 45m @Cafe"),
-		)
-	} else {
-		res, err := nlp.Parse(raw, now, time.Local)
-		if err != nil {
-			lines = append(lines, st.modalError.Render("preview: "+err.Error()))
-		} else {
-			ev := res.Event
-			lines = append(
-				lines,
-				st.detailLabel.Render("PREVIEW"),
-				detailField("TITLE", ev.Summary, innerW, st.detailLabel, st.detailValue),
-				detailField("WHEN ", formatDetailTime(ev), innerW, st.detailLabel, st.detailValue),
-			)
-			if ev.Location != "" {
-				f := detailField("LOC  ", ev.Location, innerW, st.detailLabel, st.detailValue)
-				lines = append(lines, f)
-			}
-		}
+		return renderFormatHint(st)
 	}
-	lines = append(lines, "", st.modalHint.Render("[enter] submit   [esc] cancel"))
-	return lines
+	res, err := nlp.Parse(raw, now, time.Local)
+	if err != nil {
+		return st.modalError.Render(truncateRunes(err.Error(), innerW))
+	}
+	ev := res.Event
+	parts := []string{st.hintDate.Render("→ " + formatDetailTime(ev))}
+	if badge := renderPriorityBadge(ev.Priority, st); badge != "" {
+		parts = append(parts, badge)
+	}
+	parts = append(parts, st.detailValue.Render(ev.Summary))
+	if ev.Location != "" {
+		parts = append(parts, st.hintLoc.Render("@"+ev.Location))
+	}
+	if len(ev.Tags) > 0 {
+		parts = append(parts, st.tagBadge.Render(formatTagsInline(ev.Tags)))
+	}
+	if ev.Description != "" {
+		parts = append(parts, st.hintNote.Render("// "+ev.Description))
+	}
+	sep := st.itemMuted.Render(" · ")
+	return strings.Join(parts, sep)
 }
 
-func renderFormLines(m modalState, st styles) []string {
-	title := "NEW EVENT"
-	if m.kind == modalEdit {
-		title = "EDIT EVENT"
-	}
-	lines := []string{st.modalTitle.Render(title), ""}
-	for i, lbl := range formLabels {
-		lStyle := st.modalLabel
-		if i == m.focus {
-			lStyle = st.modalLabelActive
-		}
-		lines = append(lines, lStyle.Render(lbl), m.inputs[i].View(st))
-	}
-	hint := "[tab] next  [shift+tab] prev  [enter] save  [esc] cancel"
-	return append(lines, "", st.modalHint.Render(hint))
+func renderFormatHint(st styles) string {
+	return st.itemMuted.Render("format: ") +
+		st.detailValue.Render("Lunch ") +
+		st.hintDate.Render("tomorrow 12:30 ") +
+		st.hintLoc.Render("@Cafe ") +
+		st.prioHigh.Render("p1 ") +
+		st.tagBadge.Render("#work ") +
+		st.hintNote.Render("// bring slides")
 }
 
-func renderThemeLines(m modalState, st styles, innerW int) []string {
+func renderDockedBox(title, footer string, body []string, st styles, width int) string {
+	b := st.dockBorder
+	innerW := maxInt(width-2, 10)
+
+	titleSeg := " " + st.modalTitle.Render(title) + " "
+	topFill := maxInt(innerW-1-lipgloss.Width(titleSeg), 1)
+	top := b.Render("┌─") + titleSeg + b.Render(strings.Repeat("─", topFill)+"┐")
+
+	lines := make([]string, 0, len(body)+2)
+	lines = append(lines, top)
+	for _, row := range body {
+		content := "  " + row
+		pad := maxInt(innerW-lipgloss.Width(content), 0)
+		lines = append(lines, b.Render("│")+content+strings.Repeat(" ", pad)+b.Render("│"))
+	}
+
+	footSeg := " " + st.modalHint.Render(footer) + " "
+	botFill := maxInt(innerW-2-lipgloss.Width(footSeg), 1)
+	bot := b.Render("└"+strings.Repeat("─", botFill)) + footSeg + b.Render("──┘")
+	lines = append(lines, bot)
+	return strings.Join(lines, "\n")
+}
+
+func renderThemeModal(m modalState, st styles, width, height int) string {
+	boxW := minInt(maxInt(width-8, 30), 66)
+	innerW := boxW - 6
 	lines := []string{st.modalTitle.Render("SELECT THEME"), ""}
 	for i, th := range builtinThemes {
-		marker := "  "
-		row := fmt.Sprintf("%s%-16s  %s", marker, th.ID, th.Name)
+		row := fmt.Sprintf("  %-16s  %s", th.ID, th.Name)
 		if i == m.themeIdx {
 			row = fmt.Sprintf("> %-16s  %s", th.ID, th.Name)
 			lines = append(lines, st.itemSelected.Width(innerW).Render(truncateRunes(row, innerW)))
@@ -304,5 +221,44 @@ func renderThemeLines(m modalState, st styles, innerW int) []string {
 		}
 	}
 	lines = append(lines, "", st.modalHint.Render("[j/k] preview   [enter] save   [esc] cancel"))
-	return lines
+	box := st.modalBox.Width(boxW).Render(strings.Join(lines, "\n"))
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, box)
+}
+
+func renderHelpModal(st styles, width, height int) string {
+	boxW := minInt(maxInt(width-6, 44), 76)
+	row := func(k, desc string) string {
+		return st.statusKey.Render(fmt.Sprintf("%-11s", k)) + " " + st.detailValue.Render(desc)
+	}
+	lines := []string{
+		st.modalTitle.Render("HELP — QUICK GUIDE"),
+		"",
+		st.detailLabel.Render("MOVING AROUND"),
+		row("j / k", "Move down / up through events"),
+		row("h / l", "Jump to previous / next day (or week)"),
+		row("t", "Jump back to today"),
+		row("1 / 2", "Switch between Agenda list and Week grid"),
+		row("/", "Search events (try typing #work or p1)"),
+		row("r  |  T", "Sync with Google Calendar  |  Pick a color theme"),
+		row("?  |  q", "Open/close this guide  |  Quit"),
+		"",
+		st.detailLabel.Render("ADDING & EDITING"),
+		row("a", "Add a new event by typing in plain English"),
+		row("e", "Edit the selected event in one line"),
+		row("N", "Add or edit notes on the selected event"),
+		row("d", "Delete the selected event"),
+		"",
+		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
+		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9am-11am, for 45m"),
+		row("Place", `@Cafe  or  @"Blue Bottle"`),
+		row("Priority", "p1 (high), p2 (medium), p3 (low)"),
+		row("Tags", "#work  #personal  #errands (add as many as you want)"),
+		row("Notes", "// anything after // becomes the event's note"),
+		st.itemMuted.Render("Example: ") +
+			st.detailValue.Render("Roadmap next mon 10am for 1h @HQ p1 #work // bring slides"),
+		"",
+		st.modalHint.Render("[?/esc/q] close help"),
+	}
+	box := st.modalBox.Width(boxW).Render(strings.Join(lines, "\n"))
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, box)
 }

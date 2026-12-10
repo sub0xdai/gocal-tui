@@ -126,10 +126,17 @@ func renderWeekDetailStrip(ev *model.Event, st styles, width, height int) string
 		return st.pane.Width(width - 2).Height(innerH).Render(body)
 	}
 
-	line1 := st.detailTitle.Render(truncateRunes(eventTitle(*ev), innerW))
+	titleText := eventTitle(*ev)
+	if lbl := ev.Priority.Label(); lbl != "" {
+		titleText = "[" + lbl + "] " + titleText
+	}
+	line1 := st.detailTitle.Render(truncateRunes(titleText, innerW))
 	meta := formatDetailTime(*ev)
 	if ev.Location != "" {
 		meta = meta + "  @ " + ev.Location
+	}
+	if len(ev.Tags) > 0 {
+		meta = meta + "  " + formatTagsInline(ev.Tags)
 	}
 	if ev.MeetingLink != "" {
 		meta = meta + "  " + ev.MeetingLink

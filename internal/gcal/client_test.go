@@ -261,6 +261,36 @@ func TestWriteOperations(t *testing.T) {
 	}
 }
 
+func TestExtendedPropertiesPriorityAndTags(t *testing.T) {
+	ev := model.Event{
+		CalendarID: "primary",
+		Summary:    "Ship",
+		Kind:       model.Timed,
+		Start:      time.Date(2026, 6, 2, 9, 0, 0, 0, time.UTC),
+		End:        time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC),
+		Priority:   model.PriorityHigh,
+		Tags:       []string{"Work", "launch"},
+	}
+	wire, err := toCalendarEvent(ev)
+	if err != nil {
+		t.Fatalf("toCalendarEvent: %v", err)
+	}
+	if wire.ExtendedProperties == nil ||
+		wire.ExtendedProperties.Private["gocal_priority"] != "1" ||
+		wire.ExtendedProperties.Private["gocal_tags"] != "work,launch" {
+		t.Fatalf("unexpected extended props: %+v", wire.ExtendedProperties)
+	}
+	wire.Id = "ev-ext"
+	wire.Status = "confirmed"
+	back, err := toModelEvent("primary", wire, time.UTC)
+	if err != nil {
+		t.Fatalf("toModelEvent: %v", err)
+	}
+	if back.Priority != model.PriorityHigh || len(back.Tags) != 2 || back.Tags[1] != "launch" {
+		t.Fatalf("unexpected round-trip model event: %+v", back)
+	}
+}
+
 func TestDeleteTreats404And410AsSuccess(t *testing.T) {
 	for _, code := range []int{http.StatusNotFound, http.StatusGone} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

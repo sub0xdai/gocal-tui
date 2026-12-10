@@ -5,6 +5,7 @@ import "fmt"
 var migrations = []string{
 	schemaV1,
 	schemaV2,
+	schemaV3,
 }
 
 const schemaV1 = `
@@ -59,6 +60,11 @@ CREATE TABLE pending_ops (
 );
 
 CREATE INDEX pending_ops_by_id ON pending_ops(id);
+`
+
+const schemaV3 = `
+ALTER TABLE events ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN tags TEXT NOT NULL DEFAULT '';
 `
 
 func (s *Store) migrate() error {

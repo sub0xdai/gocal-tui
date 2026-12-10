@@ -155,3 +155,107 @@ func TestParseErrors(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTimeRange, got %v", err)
 	}
 }
+
+func TestParseNotesAndFormatRoundTrip(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 12, 10, 11, 0, 0, 0, loc)
+
+	res, err := Parse(
+		`Design sync tomorrow 14:00-15:00 @"Room 4B" // meet at 5pm https://example.com`,
+		now,
+		loc,
+	)
+	if err != nil {
+		t.Fatalf("Parse with notes: %v", err)
+	}
+	ev := res.Event
+	if ev.Summary != "Design sync" || ev.Location != "Room 4B" {
+		t.Fatalf("unexpected summary/loc: %+v", ev)
+	}
+	if ev.Description != "meet at 5pm https://example.com" {
+		t.Fatalf("Description = %q", ev.Description)
+	}
+
+	formatted := Format(ev, loc)
+	want := `Design sync 2026-12-11 14:00-15:00 @"Room 4B" // meet at 5pm https://example.com`
+	if formatted != want {
+		t.Fatalf("Format = %q, want %q", formatted, want)
+	}
+
+	round, err := Parse(formatted, now, loc)
+	if err != nil {
+		t.Fatalf("round-trip Parse: %v", err)
+	}
+	if round.Event.Summary != ev.Summary ||
+		round.Event.Location != ev.Location ||
+		round.Event.Description != ev.Description ||
+		round.Event.Kind != ev.Kind ||
+		!round.Event.Start.Equal(ev.Start) ||
+		!round.Event.End.Equal(ev.End) {
+		t.Fatalf("round-trip mismatch:\ngot:  %+v\nwant: %+v", round.Event, ev)
+	}
+
+	allDayEv := model.Event{
+		Summary:  "Company Offsite",
+		Kind:     model.AllDay,
+		Start:    time.Date(2026, 12, 20, 0, 0, 0, 0, loc),
+		End:      time.Date(2026, 12, 21, 0, 0, 0, 0, loc),
+		Location: "HQ",
+	}
+	allDayStr := Format(allDayEv, loc)
+	if allDayStr != "Company Offsite 2026-12-20 all-day @HQ" {
+		t.Fatalf("allDay Format = %q", allDayStr)
+	}
+	roundAllDay, err := Parse(allDayStr, now, loc)
+	if err != nil {
+		t.Fatalf("allDay round-trip: %v", err)
+	}
+	if roundAllDay.Event.Kind != model.AllDay ||
+		roundAllDay.Event.Summary != allDayEv.Summary ||
+		roundAllDay.Event.Location != "HQ" ||
+		!roundAllDay.Event.Start.Equal(allDayEv.Start) {
+		t.Fatalf("allDay round-trip mismatch: %+v", roundAllDay.Event)
+	}
+}
+
+func TestParsePrioritiesAndTags(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 12, 10, 11, 0, 0, 0, loc)
+
+	res, err := Parse(
+		"Ship release tomorrow 10am @HQ p1 #Work #launch #work // checklist ready",
+		now,
+		loc,
+	)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	ev := res.Event
+	if ev.Summary != "Ship release" || ev.Location != "HQ" {
+		t.Fatalf("unexpected summary/location: %+v", ev)
+	}
+	if ev.Priority != model.PriorityHigh {
+		t.Fatalf("Priority = %v, want PriorityHigh", ev.Priority)
+	}
+	if len(ev.Tags) != 2 || ev.Tags[0] != "work" || ev.Tags[1] != "launch" {
+		t.Fatalf("Tags = %v, want [work launch]", ev.Tags)
+	}
+	if ev.Description != "checklist ready" {
+		t.Fatalf("Description = %q", ev.Description)
+	}
+
+	formatted := Format(ev, loc)
+	want := "Ship release 2026-12-11 10:00-11:00 @HQ p1 #work #launch // checklist ready"
+	if formatted != want {
+		t.Fatalf("Format = %q, want %q", formatted, want)
+	}
+
+	res2, err := Parse("Call bank today !2 #finance", now, loc)
+	if err != nil || res2.Event.Priority != model.PriorityMed {
+		t.Fatalf("expected PriorityMed for !2, got %+v err=%v", res2.Event, err)
+	}
+	res3, err := Parse("Read book p3 #reading", now, loc)
+	if err != nil || res3.Event.Priority != model.PriorityLow {
+		t.Fatalf("expected PriorityLow for p3, got %+v err=%v", res3.Event, err)
+	}
+}

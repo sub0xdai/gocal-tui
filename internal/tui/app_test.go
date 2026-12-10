@@ -334,8 +334,8 @@ func TestManualRefreshAndErrorSurfacing(t *testing.T) {
 	}
 
 	app.Update(keyPress("a"))
-	if app.modal.kind != modalQuickAdd {
-		t.Fatalf("expected 'a' to open quick-add modal in local mode, got %v", app.modal.kind)
+	if app.modal.kind != modalAdd {
+		t.Fatalf("expected 'a' to open add modal in local mode, got %v", app.modal.kind)
 	}
 }
 
@@ -356,28 +356,37 @@ func TestQuickAddModal(t *testing.T) {
 		context.Background(), cache, nil, writer, func() time.Time { return now }, Options{},
 	)
 	app.Update(keyPress("a"))
-	if app.modal.kind != modalQuickAdd {
-		t.Fatal("expected quick-add modal")
+	if app.modal.kind != modalAdd {
+		t.Fatal("expected add modal")
 	}
-	typeString(app, "Coffee with Sam tomorrow 10am for 45m @Blue Bottle")
+	emptyView := app.View().Content
+	if !strings.Contains(emptyView, "ADD EVENT") ||
+		!strings.Contains(emptyView, "format:") ||
+		!strings.Contains(emptyView, "Standup") {
+		t.Fatalf("expected docked ADD EVENT with format hint and visible agenda:\n%s", emptyView)
+	}
+
+	typeString(app, "Coffee with Sam tomorrow 10am for 45m @Blue Bottle // bring laptop")
 	preview := app.View().Content
-	for _, want := range []string{"PREVIEW", "Coffee with Sam", "10:00-10:45", "Blue Bottle"} {
+	for _, want := range []string{"→", "Coffee with Sam", "10:00-10:45", "@Blue Bottle"} {
 		if !strings.Contains(preview, want) {
-			t.Fatalf("expected %q in quick-add preview:\n%s", want, preview)
+			t.Fatalf("expected %q in docked preview:\n%s", want, preview)
 		}
 	}
 
 	_, cmd := app.Update(keyPress("enter"))
 	if cmd == nil {
-		t.Fatal("expected insert command from quick-add")
+		t.Fatal("expected insert command from add modal")
 	}
 	app.Update(cmd())
 
-	if inserted.Summary != "Coffee with Sam" || inserted.Location != "Blue Bottle" {
+	if inserted.Summary != "Coffee with Sam" ||
+		inserted.Location != "Blue Bottle" ||
+		inserted.Description != "bring laptop" {
 		t.Fatalf("unexpected inserted event: %+v", inserted)
 	}
 	if _, ok := cache.events["primary/srv-qa-1"]; !ok {
-		t.Fatal("expected quick-added event in cache")
+		t.Fatal("expected added event in cache")
 	}
 	if len(app.visible) != 4 {
 		t.Fatalf("expected 4 visible events, got %d", len(app.visible))
@@ -393,8 +402,8 @@ func TestQuickAddOfflineLocalNLP(t *testing.T) {
 
 	app.Update(keyPress("a"))
 	app.Update(keyPress("enter"))
-	if app.modal.kind != modalQuickAdd || app.modal.errMsg == "" {
-		t.Fatal("expected empty quick-add to stay open with error")
+	if app.modal.kind != modalAdd || app.modal.errMsg == "" {
+		t.Fatal("expected empty add to stay open with error")
 	}
 
 	typeString(app, "Dentist tomorrow 2pm @Clinic")
@@ -530,14 +539,27 @@ func TestEditAndDeleteWithRollback(t *testing.T) {
 	if app.modal.kind != modalEdit {
 		t.Fatal("expected edit modal")
 	}
+	if !strings.Contains(app.modal.input.Value(), "Standup") ||
+		!strings.Contains(app.View().Content, "EDIT EVENT") {
+		t.Fatalf("expected pre-filled canonical edit modal, got %q", app.modal.input.Value())
+	}
 	typeString(app, " v2")
 	_, cmd := app.Update(keyPress("enter"))
-	if cache.events["primary/ev-1"].Summary != "Standup v2" {
-		t.Fatalf("expected optimistic edit in cache, got %q", cache.events["primary/ev-1"].Summary)
+	if cache.events["primary/ev-1"].Description != "Daily check-in v2" {
+		t.Fatalf(
+			"expected optimistic edit in cache, got %q",
+			cache.events["primary/ev-1"].Description,
+		)
+	}
+	if cache.events["primary/ev-1"].MeetingLink != "https://meet.example/standup" {
+		t.Fatal("expected MeetingLink preserved across inline edit")
 	}
 	app.Update(cmd())
-	if cache.events["primary/ev-1"].Summary != "Standup" {
-		t.Fatalf("expected rollback on patch error, got %q", cache.events["primary/ev-1"].Summary)
+	if cache.events["primary/ev-1"].Description != "Daily check-in" {
+		t.Fatalf(
+			"expected rollback on patch error, got %q",
+			cache.events["primary/ev-1"].Description,
+		)
 	}
 	if !strings.Contains(app.errMsg, "patch failed") {
 		t.Fatalf("expected patch error, got %q", app.errMsg)
@@ -607,16 +629,6 @@ func TestMouseSupport(t *testing.T) {
 	if app.view != viewAgenda {
 		t.Fatal("expected clicking 1 AGENDA tab to switch to agenda view")
 	}
-
-	app.Update(keyPress("n"))
-	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if app.modal.focus != 1 {
-		t.Fatalf("expected wheel down in modal to focus field 1, got %d", app.modal.focus)
-	}
-	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
-	if app.modal.focus != 0 {
-		t.Fatalf("expected wheel up in modal to focus field 0, got %d", app.modal.focus)
-	}
 }
 
 func TestOfflineLocalFirstWritesAndPendingCounter(t *testing.T) {
@@ -625,8 +637,8 @@ func TestOfflineLocalFirstWritesAndPendingCounter(t *testing.T) {
 	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
 
 	app.Update(keyPress("n"))
-	if app.modal.kind != modalCreate {
-		t.Fatalf("expected create modal offline, got kind=%v err=%q", app.modal.kind, app.errMsg)
+	if app.modal.kind != modalAdd {
+		t.Fatalf("expected add modal offline, got kind=%v err=%q", app.modal.kind, app.errMsg)
 	}
 	typeString(app, "Offline Event")
 	app.Update(keyPress("enter"))
@@ -656,5 +668,65 @@ func TestOfflineLocalFirstWritesAndPendingCounter(t *testing.T) {
 	if len(cache.events) != 0 || app.pendingCount != 3 {
 		t.Fatalf("expected 0 events and 3 pending after local delete, got %d / %d",
 			len(cache.events), app.pendingCount)
+	}
+}
+
+func TestPrioritiesTagsNotesDockAndHelpModal(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	evs[1].Priority = model.PriorityHigh
+	evs[1].Tags = []string{"work", "design"}
+	cache := newFakeCache(cals, evs)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
+
+	app.Update(keyPress("?"))
+	if app.modal.kind != modalHelp {
+		t.Fatal("expected help modal on ?")
+	}
+	helpView := app.View().Content
+	for _, want := range []string{"HELP", "HOW TO TYPE EVENTS", "p1 (high)", "#work", "//"} {
+		if !strings.Contains(helpView, want) {
+			t.Fatalf("expected %q in help modal:\n%s", want, helpView)
+		}
+	}
+	app.Update(keyPress("?"))
+	if app.modal.active() {
+		t.Fatal("expected help modal closed on ?")
+	}
+
+	app.Update(keyPress("j"))
+	view := app.View().Content
+	for _, want := range []string{"[P1]", "#work", "NOTES", "press N to add"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected %q in agenda/detail view:\n%s", want, view)
+		}
+	}
+
+	app.Update(keyPress("N"))
+	if app.modal.kind != modalNotes {
+		t.Fatal("expected notes modal on N")
+	}
+	typeString(app, "Bring architecture slides")
+	app.Update(keyPress("enter"))
+	if app.modal.active() {
+		t.Fatal("expected notes modal closed on enter")
+	}
+	if cache.events["primary/ev-2"].Description != "Bring architecture slides" {
+		t.Fatalf("expected saved note, got %q", cache.events["primary/ev-2"].Description)
+	}
+
+	app.Update(keyPress("/"))
+	typeString(app, "#design")
+	app.Update(keyPress("enter"))
+	if len(app.visible) != 1 || app.visible[0].ID != "ev-2" {
+		t.Fatalf("expected #design filter to match ev-2, got %d", len(app.visible))
+	}
+	app.Update(keyPress("esc"))
+
+	app.Update(keyPress("/"))
+	typeString(app, "p1")
+	app.Update(keyPress("enter"))
+	if len(app.visible) != 1 || app.visible[0].ID != "ev-2" {
+		t.Fatalf("expected p1 filter to match ev-2, got %d", len(app.visible))
 	}
 }

@@ -180,7 +180,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleMouseWheel(m)
 	}
 	if a.modal.active() {
-		return a, a.modal.updateFocused(msg)
+		return a, a.modal.updateInput(msg)
 	}
 	if a.filterActive {
 		var cmd tea.Cmd
@@ -198,12 +198,18 @@ func (a *App) View() tea.View {
 	bodyH := maxInt(a.height-2, 4)
 
 	var body string
-	if a.modal.active() {
-		body = renderModal(a.modal, a.now(), a.styles, a.width, bodyH)
-	} else if a.view == viewWeek {
-		body = renderWeekView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, bodyH)
-	} else {
-		body = renderAgendaView(a.visible, a.cursor, a.now(), a.styles, a.width, bodyH)
+	switch {
+	case a.modal.isDocked():
+		dock := renderDockedModal(a.modal, a.now(), a.styles, a.width)
+		dockH := lipgloss.Height(dock)
+		mainH := maxInt(bodyH-dockH, 4)
+		body = lipgloss.JoinVertical(lipgloss.Left, a.renderMainView(mainH), dock)
+	case a.modal.kind == modalTheme:
+		body = renderThemeModal(a.modal, a.styles, a.width, bodyH)
+	case a.modal.kind == modalHelp:
+		body = renderHelpModal(a.styles, a.width, bodyH)
+	default:
+		body = a.renderMainView(bodyH)
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left, hdr, body, bar)
@@ -211,6 +217,13 @@ func (a *App) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
+}
+
+func (a *App) renderMainView(height int) string {
+	if a.view == viewWeek {
+		return renderWeekView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
+	}
+	return renderAgendaView(a.visible, a.cursor, a.now(), a.styles, a.width, height)
 }
 
 func (a *App) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -289,7 +302,9 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return a.triggerSync()
 	case "T":
 		a.modal = openThemeModal(a.themeID)
-	case "a", "n", "e", "d":
+	case "?":
+		a.modal = modalState{kind: modalHelp}
+	case "a", "n", "e", "N", "d":
 		return a.openWriteModal(msg.String())
 	}
 	return a, nil
@@ -298,13 +313,15 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
 	a.errMsg = ""
 	switch key {
-	case "a":
-		a.modal = openQuickAddModal(a.width)
-	case "n":
-		a.modal = openCreateModal(a.anchor, a.width)
+	case "a", "n":
+		a.modal = openAddModal(a.width)
 	case "e":
 		if ev, ok := a.selectedEvent(); ok {
 			a.modal = openEditModal(ev, a.width)
+		}
+	case "N":
+		if ev, ok := a.selectedEvent(); ok {
+			a.modal = openNotesModal(ev, a.width)
 		}
 	case "d":
 		if ev, ok := a.selectedEvent(); ok {
@@ -319,6 +336,12 @@ func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if a.modal.kind == modalTheme {
 		return a.handleThemeModalKey(key)
 	}
+	if a.modal.kind == modalHelp {
+		if key == "esc" || key == "?" || key == "q" || key == "enter" {
+			a.modal = modalState{}
+		}
+		return a, nil
+	}
 	if key == "esc" {
 		a.modal = modalState{}
 		return a, nil
@@ -332,15 +355,10 @@ func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	}
-	switch key {
-	case "tab":
-		return a, a.modal.shiftFocus(1)
-	case "shift+tab":
-		return a, a.modal.shiftFocus(-1)
-	case "enter":
+	if key == "enter" {
 		return a.submitModal()
 	}
-	return a, a.modal.updateFocused(msg)
+	return a, a.modal.updateInput(msg)
 }
 
 func (a *App) handleThemeModalKey(key string) (tea.Model, tea.Cmd) {
@@ -384,8 +402,8 @@ func (a *App) applyTheme(id string) {
 
 func (a *App) submitModal() (tea.Model, tea.Cmd) {
 	switch a.modal.kind {
-	case modalQuickAdd:
-		text := strings.TrimSpace(a.modal.inputs[0].Value())
+	case modalAdd:
+		text := strings.TrimSpace(a.modal.input.Value())
 		res, err := nlp.Parse(text, a.now(), time.Local)
 		if err != nil {
 			a.modal.errMsg = err.Error()
@@ -394,22 +412,12 @@ func (a *App) submitModal() (tea.Model, tea.Cmd) {
 		ev := res.Event
 		ev.CalendarID = a.primaryCalendarID()
 		return a.createEvent(ev)
-	case modalCreate:
-		return a.submitCreate()
 	case modalEdit:
 		return a.submitEdit()
+	case modalNotes:
+		return a.submitNotes()
 	}
 	return a, nil
-}
-
-func (a *App) submitCreate() (tea.Model, tea.Cmd) {
-	calID := a.primaryCalendarID()
-	ev, err := parseEventForm(a.modal, calID, model.Event{}, time.Local)
-	if err != nil {
-		a.modal.errMsg = err.Error()
-		return a, nil
-	}
-	return a.createEvent(ev)
 }
 
 func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
@@ -446,12 +454,36 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 
 func (a *App) submitEdit() (tea.Model, tea.Cmd) {
 	prev := a.modal.target
-	updated, err := parseEventForm(a.modal, prev.CalendarID, prev, time.Local)
+	text := strings.TrimSpace(a.modal.input.Value())
+	res, err := nlp.Parse(text, a.now(), time.Local)
 	if err != nil {
 		a.modal.errMsg = err.Error()
 		return a, nil
 	}
+	updated := prev
+	updated.Summary = res.Event.Summary
+	updated.Kind = res.Event.Kind
+	updated.Start = res.Event.Start
+	updated.End = res.Event.End
+	updated.Location = res.Event.Location
+	updated.Description = res.Event.Description
+	updated.Priority = res.Event.Priority
+	updated.Tags = res.Event.Tags
+	updated.Status = model.Confirmed
 	a.modal = modalState{}
+
+	return a.applyEventUpdate(prev, updated)
+}
+
+func (a *App) submitNotes() (tea.Model, tea.Cmd) {
+	prev := a.modal.target
+	updated := prev
+	updated.Description = strings.TrimSpace(a.modal.input.Value())
+	a.modal = modalState{}
+	return a.applyEventUpdate(prev, updated)
+}
+
+func (a *App) applyEventUpdate(prev, updated model.Event) (tea.Model, tea.Cmd) {
 
 	if a.cache != nil {
 		if err := a.cache.UpsertEvents(a.ctx, []model.Event{updated}); err != nil {
@@ -787,7 +819,7 @@ func (a *App) renderHeader() string {
 }
 
 func (a *App) renderStatusBar() string {
-	hints := "j/k nav  h/l date  t today  1/2 view  / filter  a/n/e/d write  T theme  r sync  q quit"
+	hints := "j/k nav  h/l date  1/2 view  / find  a/e/N/d edit  T theme  ? help  q quit"
 	var right string
 	switch {
 	case a.errMsg != "":
@@ -832,8 +864,19 @@ func sortEvents(events []model.Event) {
 }
 
 func matchesFilter(ev model.Event, q string) bool {
-	return strings.Contains(strings.ToLower(ev.Summary), q) ||
+	if strings.Contains(strings.ToLower(ev.Summary), q) ||
 		strings.Contains(strings.ToLower(ev.Location), q) ||
 		strings.Contains(strings.ToLower(ev.Description), q) ||
-		strings.Contains(strings.ToLower(ev.Organizer), q)
+		strings.Contains(strings.ToLower(ev.Organizer), q) {
+		return true
+	}
+	if lbl := strings.ToLower(ev.Priority.Label()); lbl != "" && strings.Contains(lbl, q) {
+		return true
+	}
+	for _, t := range ev.Tags {
+		if strings.Contains("#"+strings.ToLower(t), q) {
+			return true
+		}
+	}
+	return false
 }

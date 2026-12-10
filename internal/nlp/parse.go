@@ -35,7 +35,8 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 	if loc == nil {
 		loc = time.Local
 	}
-	tokens := tokenize(strings.TrimSpace(raw))
+	mainRaw, description := splitDescription(strings.TrimSpace(raw))
+	tokens := tokenize(mainRaw)
 	if len(tokens) == 0 {
 		return Result{}, ErrEmptyInput
 	}
@@ -44,6 +45,8 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 	baseDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
 
 	location := extractLocation(tokens)
+	priority := extractPriority(tokens)
+	tags := extractTags(tokens)
 	allDay := extractAllDay(tokens)
 	dur := extractDuration(tokens)
 	day, hasDate := extractDate(tokens, baseDay, loc)
@@ -59,7 +62,8 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 	}
 
 	ev, err := buildEvent(
-		title, location, day, startClock, endClock, dur, allDay, hasTime, hasEnd, loc,
+		title, location, description, priority, tags,
+		day, startClock, endClock, dur, allDay, hasTime, hasEnd, loc,
 	)
 	if err != nil {
 		return Result{}, err
@@ -71,8 +75,60 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 	}, nil
 }
 
+func Format(ev model.Event, loc *time.Location) string {
+	if loc == nil {
+		loc = time.Local
+	}
+	parts := make([]string, 0, 5)
+	if title := strings.TrimSpace(ev.Summary); title != "" {
+		parts = append(parts, title)
+	}
+	start := ev.Start.In(loc)
+	if !ev.Start.IsZero() {
+		parts = append(parts, start.Format("2006-01-02"))
+		if ev.Kind == model.AllDay {
+			parts = append(parts, "all-day")
+		} else {
+			end := ev.End.In(loc)
+			parts = append(parts, start.Format("15:04")+"-"+end.Format("15:04"))
+		}
+	}
+	if location := strings.TrimSpace(ev.Location); location != "" {
+		if strings.ContainsAny(location, " \t") {
+			parts = append(parts, `@"`+strings.ReplaceAll(location, `"`, `'`)+`"`)
+		} else {
+			parts = append(parts, "@"+location)
+		}
+	}
+	if ev.Priority >= model.PriorityHigh && ev.Priority <= model.PriorityLow {
+		parts = append(parts, strings.ToLower(ev.Priority.Label()))
+	}
+	for _, t := range ev.Tags {
+		if s := strings.TrimSpace(strings.ToLower(t)); s != "" {
+			parts = append(parts, "#"+s)
+		}
+	}
+	if desc := strings.TrimSpace(ev.Description); desc != "" {
+		oneLine := strings.Join(strings.Fields(desc), " ")
+		parts = append(parts, "//", oneLine)
+	}
+	return strings.Join(parts, " ")
+}
+
+func splitDescription(s string) (string, string) {
+	if idx := strings.Index(s, " //"); idx >= 0 {
+		return strings.TrimSpace(s[:idx]), strings.TrimSpace(s[idx+3:])
+	}
+	if strings.HasPrefix(s, "//") {
+		return "", strings.TrimSpace(s[2:])
+	}
+	return s, ""
+}
+
 func buildEvent(
-	title, location string,
+	title, location, description string,
+	priority model.Priority,
+	tags []string,
 	day time.Time,
 	startClock, endClock clockTime,
 	dur time.Duration,
@@ -80,9 +136,12 @@ func buildEvent(
 	loc *time.Location,
 ) (model.Event, error) {
 	ev := model.Event{
-		Summary:  title,
-		Location: location,
-		Status:   model.Confirmed,
+		Summary:     title,
+		Location:    location,
+		Description: description,
+		Priority:    priority,
+		Tags:        tags,
+		Status:      model.Confirmed,
 	}
 	if allDay || !hasTime {
 		ev.Kind = model.AllDay
@@ -178,7 +237,13 @@ func extractLocation(tokens []token) string {
 }
 
 func isLocationStop(t token) bool {
-	if t.used || strings.HasPrefix(t.raw, "@") || strings.HasPrefix(t.lower, "loc:") {
+	if t.used ||
+		strings.HasPrefix(t.raw, "@") ||
+		strings.HasPrefix(t.raw, "#") ||
+		strings.HasPrefix(t.lower, "loc:") {
+		return true
+	}
+	if _, ok := parsePriorityToken(t.lower); ok {
 		return true
 	}
 	switch t.lower {
@@ -202,6 +267,55 @@ func isLocationStop(t token) bool {
 		return true
 	}
 	return false
+}
+
+func extractPriority(tokens []token) model.Priority {
+	for i := range tokens {
+		if tokens[i].used || tokens[i].quoted {
+			continue
+		}
+		if p, ok := parsePriorityToken(tokens[i].lower); ok {
+			tokens[i].used = true
+			return p
+		}
+	}
+	return model.PriorityNone
+}
+
+func parsePriorityToken(s string) (model.Priority, bool) {
+	switch strings.TrimRight(s, ",.;") {
+	case "p1", "!1":
+		return model.PriorityHigh, true
+	case "p2", "!2":
+		return model.PriorityMed, true
+	case "p3", "!3":
+		return model.PriorityLow, true
+	default:
+		return model.PriorityNone, false
+	}
+}
+
+func extractTags(tokens []token) []string {
+	var tags []string
+	seen := make(map[string]struct{})
+	for i := range tokens {
+		if tokens[i].used || tokens[i].quoted {
+			continue
+		}
+		if !strings.HasPrefix(tokens[i].raw, "#") || len(tokens[i].raw) < 2 {
+			continue
+		}
+		tag := strings.ToLower(strings.TrimRight(tokens[i].raw[1:], ",.;"))
+		if tag == "" {
+			continue
+		}
+		tokens[i].used = true
+		if _, dup := seen[tag]; !dup {
+			seen[tag] = struct{}{}
+			tags = append(tags, tag)
+		}
+	}
+	return tags
 }
 
 func extractAllDay(tokens []token) bool {

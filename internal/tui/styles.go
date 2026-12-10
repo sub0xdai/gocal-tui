@@ -40,6 +40,14 @@ type styles struct {
 	inputMuted       lipgloss.Style
 	inputCursor      lipgloss.Style
 	inputValue       lipgloss.Style
+	dockBorder       lipgloss.Style
+	hintDate         lipgloss.Style
+	hintLoc          lipgloss.Style
+	hintNote         lipgloss.Style
+	prioHigh         lipgloss.Style
+	prioMed          lipgloss.Style
+	prioLow          lipgloss.Style
+	tagBadge         lipgloss.Style
 }
 
 type palette struct {
@@ -101,4 +109,12 @@ func applyOverlayStyles(s *styles, p palette) {
 	s.inputMuted = lipgloss.NewStyle().Foreground(p.muted)
 	s.inputCursor = lipgloss.NewStyle().Foreground(p.black).Background(p.accent)
 	s.inputValue = lipgloss.NewStyle().Foreground(p.bright)
+	s.dockBorder = lipgloss.NewStyle().Foreground(p.border)
+	s.hintDate = lipgloss.NewStyle().Foreground(p.accent)
+	s.hintLoc = lipgloss.NewStyle().Foreground(p.danger)
+	s.hintNote = lipgloss.NewStyle().Foreground(p.muted)
+	s.prioHigh = lipgloss.NewStyle().Foreground(p.danger).Bold(true)
+	s.prioMed = lipgloss.NewStyle().Foreground(p.accent).Bold(true)
+	s.prioLow = lipgloss.NewStyle().Foreground(p.muted).Bold(true)
+	s.tagBadge = lipgloss.NewStyle().Foreground(p.accent)
 }

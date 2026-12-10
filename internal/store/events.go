@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/sub0xdai/gocal-tui/internal/model"
@@ -14,6 +15,7 @@ const selectEventsRangeSQL = `
 SELECT
 	e.calendar_id, e.id, e.summary, e.description, e.location,
 	e.kind, e.start_at, e.end_at, e.status,
+	e.priority, e.tags,
 	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id
 FROM events e
 JOIN calendars c ON c.id = e.calendar_id
@@ -28,6 +30,7 @@ const selectEventSQL = `
 SELECT
 	calendar_id, id, summary, description, location,
 	kind, start_at, end_at, status,
+	priority, tags,
 	html_link, meeting_link, organizer, etag, recurring_id
 FROM events
 WHERE calendar_id = ? AND id = ?
@@ -37,8 +40,9 @@ const upsertEventSQL = `
 INSERT INTO events (
 	calendar_id, id, summary, description, location,
 	kind, start_at, end_at, status,
+	priority, tags,
 	html_link, meeting_link, organizer, etag, recurring_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, id) DO UPDATE SET
 	summary = excluded.summary,
 	description = excluded.description,
@@ -47,6 +51,8 @@ ON CONFLICT(calendar_id, id) DO UPDATE SET
 	start_at = excluded.start_at,
 	end_at = excluded.end_at,
 	status = excluded.status,
+	priority = excluded.priority,
+	tags = excluded.tags,
 	html_link = excluded.html_link,
 	meeting_link = excluded.meeting_link,
 	organizer = excluded.organizer,
@@ -62,8 +68,9 @@ type rowScanner interface {
 
 func scanEvent(scanner rowScanner) (model.Event, error) {
 	var ev model.Event
-	var kind, status string
+	var kind, status, rawTags string
 	var startAt, endAt int64
+	var priority int
 	err := scanner.Scan(
 		&ev.CalendarID,
 		&ev.ID,
@@ -74,6 +81,8 @@ func scanEvent(scanner rowScanner) (model.Event, error) {
 		&startAt,
 		&endAt,
 		&status,
+		&priority,
+		&rawTags,
 		&ev.HTMLLink,
 		&ev.MeetingLink,
 		&ev.Organizer,
@@ -85,9 +94,38 @@ func scanEvent(scanner rowScanner) (model.Event, error) {
 	}
 	ev.Kind = model.Kind(kind)
 	ev.Status = model.Status(status)
+	ev.Priority = model.Priority(priority)
+	ev.Tags = splitTags(rawTags)
 	ev.Start = time.Unix(startAt, 0).UTC()
 	ev.End = time.Unix(endAt, 0).UTC()
 	return ev, nil
+}
+
+func splitTags(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func joinTags(tags []string) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	clean := make([]string, 0, len(tags))
+	for _, t := range tags {
+		if s := strings.TrimSpace(strings.ToLower(t)); s != "" {
+			clean = append(clean, s)
+		}
+	}
+	return strings.Join(clean, ",")
 }
 
 func (s *Store) Events(ctx context.Context, from, to time.Time) ([]model.Event, error) {
@@ -151,6 +189,8 @@ func (s *Store) UpsertEvents(ctx context.Context, events []model.Event) error {
 			ev.Start.Unix(),
 			ev.End.Unix(),
 			string(ev.Status),
+			int(ev.Priority),
+			joinTags(ev.Tags),
 			ev.HTMLLink,
 			ev.MeetingLink,
 			ev.Organizer,

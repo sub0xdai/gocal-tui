@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sub0xdai/gocal-tui/internal/model"
@@ -202,6 +204,7 @@ func toModelEvent(
 	if item.Organizer != nil {
 		ev.Organizer = item.Organizer.Email
 	}
+	applyExtendedProps(&ev, item.ExtendedProperties)
 	if ev.Status == model.Cancelled {
 		return ev, nil
 	}
@@ -256,6 +259,9 @@ func toCalendarEvent(event model.Event) (*calendar.Event, error) {
 		Description: event.Description,
 		Location:    event.Location,
 	}
+	if props := buildExtendedProps(event); props != nil {
+		out.ExtendedProperties = props
+	}
 	if event.Kind == model.AllDay {
 		out.Start = &calendar.EventDateTime{Date: event.Start.Format(dateLayout)}
 		out.End = &calendar.EventDateTime{Date: event.End.Format(dateLayout)}
@@ -305,4 +311,50 @@ func loadLocation(tz string) *time.Location {
 
 func wrapAPIError(op string, err error) error {
 	return fmt.Errorf("%s: %w: %w", op, ErrAPI, err)
+}
+
+func applyExtendedProps(ev *model.Event, props *calendar.EventExtendedProperties) {
+	if props == nil || len(props.Private) == 0 {
+		return
+	}
+	if raw := strings.TrimSpace(props.Private["gocal_priority"]); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 3 {
+			ev.Priority = model.Priority(n)
+		}
+	}
+	if raw := strings.TrimSpace(props.Private["gocal_tags"]); raw != "" {
+		parts := strings.Split(raw, ",")
+		tags := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if t := strings.TrimSpace(strings.ToLower(p)); t != "" {
+				tags = append(tags, t)
+			}
+		}
+		ev.Tags = tags
+	}
+}
+
+func buildExtendedProps(ev model.Event) *calendar.EventExtendedProperties {
+	if ev.Priority == model.PriorityNone && len(ev.Tags) == 0 {
+		return nil
+	}
+	priv := make(map[string]string, 2)
+	if ev.Priority >= model.PriorityHigh && ev.Priority <= model.PriorityLow {
+		priv["gocal_priority"] = strconv.Itoa(int(ev.Priority))
+	}
+	if len(ev.Tags) > 0 {
+		clean := make([]string, 0, len(ev.Tags))
+		for _, t := range ev.Tags {
+			if s := strings.TrimSpace(strings.ToLower(t)); s != "" {
+				clean = append(clean, s)
+			}
+		}
+		if len(clean) > 0 {
+			priv["gocal_tags"] = strings.Join(clean, ",")
+		}
+	}
+	if len(priv) == 0 {
+		return nil
+	}
+	return &calendar.EventExtendedProperties{Private: priv}
 }

@@ -140,24 +140,71 @@ func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles)
 
 	timeStr := formatShortTime(ev)
 	title := eventTitle(ev)
-	avail := maxW - len(marker) - len(timeStr) - 2
+	prioTag := ""
+	prioLen := 0
+	if lbl := ev.Priority.Label(); lbl != "" {
+		prioTag = "[" + lbl + "] "
+		prioLen = len(prioTag)
+	}
+	avail := maxW - len(marker) - len(timeStr) - 2 - prioLen
 	if avail < 4 {
 		avail = 4
 	}
 	title = truncateRunes(title, avail)
 
 	if selected {
-		raw := fmt.Sprintf("%s%-11s  %s", marker, timeStr, title)
+		raw := fmt.Sprintf("%s%-11s  %s%s", marker, timeStr, prioTag, title)
 		return st.itemSelected.Width(maxW).Render(truncateRunes(raw, maxW))
+	}
+	styledPrio := renderPriorityBadge(ev.Priority, st)
+	if styledPrio != "" {
+		styledPrio += " "
 	}
 	if isNext {
 		return st.itemNext.Render(marker) +
 			st.itemTime.Render(fmt.Sprintf("%-11s", timeStr)) +
-			"  " + st.itemNext.Render(title)
+			"  " + styledPrio + st.itemNext.Render(title)
 	}
 	return marker +
 		st.itemTime.Render(fmt.Sprintf("%-11s", timeStr)) +
-		"  " + st.item.Render(title)
+		"  " + styledPrio + st.item.Render(title)
+}
+
+func renderPriorityBadge(p model.Priority, st styles) string {
+	switch p {
+	case model.PriorityHigh:
+		return st.prioHigh.Render("[P1]")
+	case model.PriorityMed:
+		return st.prioMed.Render("[P2]")
+	case model.PriorityLow:
+		return st.prioLow.Render("[P3]")
+	default:
+		return ""
+	}
+}
+
+func formatPriorityDetail(p model.Priority) string {
+	switch p {
+	case model.PriorityHigh:
+		return "P1 (High)"
+	case model.PriorityMed:
+		return "P2 (Medium)"
+	case model.PriorityLow:
+		return "P3 (Low)"
+	default:
+		return ""
+	}
+}
+
+func formatTagsInline(tags []string) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		out = append(out, "#"+t)
+	}
+	return strings.Join(out, " ")
 }
 
 func renderEventDetailPane(ev *model.Event, st styles, width, height int) string {
@@ -175,6 +222,20 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 		detailField("WHEN", formatDetailTime(*ev), innerW, st.detailLabel, st.detailValue),
 	}
 
+	if ev.Priority != model.PriorityNone {
+		pStyle := st.prioLow
+		if ev.Priority == model.PriorityHigh {
+			pStyle = st.prioHigh
+		} else if ev.Priority == model.PriorityMed {
+			pStyle = st.prioMed
+		}
+		f := detailField("PRIO", formatPriorityDetail(ev.Priority), innerW, st.detailLabel, pStyle)
+		lines = append(lines, f)
+	}
+	if len(ev.Tags) > 0 {
+		f := detailField("TAGS", formatTagsInline(ev.Tags), innerW, st.detailLabel, st.tagBadge)
+		lines = append(lines, f)
+	}
 	if ev.Location != "" {
 		f := detailField("LOC ", ev.Location, innerW, st.detailLabel, st.detailValue)
 		lines = append(lines, f)
@@ -187,11 +248,12 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 		f := detailField("ORG ", ev.Organizer, innerW, st.detailLabel, st.detailValue)
 		lines = append(lines, f)
 	}
-	if ev.Description != "" {
-		lines = append(lines, "")
-		lines = append(lines, st.detailLabel.Render("NOTES"))
+	lines = append(lines, "", st.detailLabel.Render("NOTES"))
+	if strings.TrimSpace(ev.Description) != "" {
 		wrapped := wrapLines(ev.Description, innerW)
 		lines = append(lines, wrapped...)
+	} else {
+		lines = append(lines, st.itemMuted.Render("(no notes — press N to add)"))
 	}
 
 	if len(lines) > innerH {

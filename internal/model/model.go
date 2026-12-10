@@ -22,6 +22,28 @@ const (
 	Cancelled Status = "cancelled"
 )
 
+type Priority int
+
+const (
+	PriorityNone Priority = 0
+	PriorityHigh Priority = 1
+	PriorityMed  Priority = 2
+	PriorityLow  Priority = 3
+)
+
+func (p Priority) Label() string {
+	switch p {
+	case PriorityHigh:
+		return "P1"
+	case PriorityMed:
+		return "P2"
+	case PriorityLow:
+		return "P3"
+	default:
+		return ""
+	}
+}
+
 type Calendar struct {
 	ID              string
 	Summary         string
@@ -42,6 +64,8 @@ type Event struct {
 	Start       time.Time
 	End         time.Time
 	Status      Status
+	Priority    Priority
+	Tags        []string
 	HTMLLink    string
 	MeetingLink string
 	Organizer   string

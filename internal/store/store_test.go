@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -153,7 +154,7 @@ func TestEventUpsertUpdateFetchAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch event: %v", err)
 	}
-	if got != ev {
+	if !reflect.DeepEqual(got, ev) {
 		t.Fatalf("got event %+v, want %+v", got, ev)
 	}
 
@@ -168,7 +169,7 @@ func TestEventUpsertUpdateFetchAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch updated event: %v", err)
 	}
-	if got != ev {
+	if !reflect.DeepEqual(got, ev) {
 		t.Fatalf("got updated event %+v, want %+v", got, ev)
 	}
 
@@ -439,5 +440,36 @@ func TestPendingOpsQueue(t *testing.T) {
 	n, err = cache.PendingOpCount(ctx)
 	if err != nil || n != 2 {
 		t.Fatalf("expected local-orphan delete not enqueued, count = %d", n)
+	}
+}
+
+func TestEventPriorityAndTagsRoundTrip(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+	if err := cache.UpsertCalendars(ctx, []model.Calendar{
+		{ID: "primary", Summary: "Primary", Primary: true, Selected: true},
+	}); err != nil {
+		t.Fatalf("upsert calendar: %v", err)
+	}
+	ev := model.Event{
+		CalendarID: "primary",
+		ID:         "ev-pt",
+		Summary:    "Launch",
+		Kind:       model.Timed,
+		Start:      time.Date(2026, 6, 10, 9, 0, 0, 0, time.UTC),
+		End:        time.Date(2026, 6, 10, 10, 0, 0, 0, time.UTC),
+		Status:     model.Confirmed,
+		Priority:   model.PriorityHigh,
+		Tags:       []string{"work", "launch"},
+	}
+	if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
+		t.Fatalf("upsert event: %v", err)
+	}
+	got, err := cache.Event(ctx, "primary", "ev-pt")
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if got.Priority != model.PriorityHigh || len(got.Tags) != 2 || got.Tags[0] != "work" {
+		t.Fatalf("unexpected priority/tags: %+v", got)
 	}
 }

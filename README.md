@@ -4,6 +4,17 @@ A fast, standalone local-first terminal calendar and CLI written in Go, with opt
 
 Works 100% locally out of the box backed by SQLite, compiles to a single zero-CGO binary, and syncs incrementally with Google Calendar whenever you choose to connect an account.
 
+## Screenshots
+
+### Agenda View
+![Agenda View](docs/screenshots/agenda.png)
+
+### Week View & Natural-Language Composer
+![Week View](docs/screenshots/week.png)
+
+### Month View
+![Month View](docs/screenshots/month.png)
+
 ## Build
 
 Requires Go 1.23+.
@@ -90,26 +101,31 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | Key | Action |
 |---|---|
 | `j` / `k` or `↓` / `↑` | Move selection down / up |
-| `h` / `l` or `←` / `→` | Previous / next day (Agenda) or week (Week) |
-| `1` / `2` | Switch between Agenda and Week views |
+| `g` / `G` | Jump to first / last event |
+| `h` / `l` or `←` / `→` | Previous / next day (Agenda), week (Week), or month (Month) |
+| `1` / `2` / `3` | Switch between Agenda, Week, and Month views |
 | `t` | Jump to today |
-| `/` | Filter visible events (`Enter` keeps filter, `Esc` clears) |
-| `a` | Quick-add event (natural language) |
-| `n` | Create event modal |
-| `e` | Edit selected event |
+| `/` | Filter visible events (supports `#tag` and `p1`/`p2`/`p3`) |
+| `a` / `n` | Add event in plain English (bottom-docked composer with live preview) |
+| `e` | Edit selected event inline in one line |
+| `N` | Add or edit notes on the selected event |
 | `d` | Delete selected event (`y` to confirm) |
+| `T` | Select color theme (`terminal`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
 | `r` | Force background sync |
+| `?` | Open plain-English help guide |
 | `q` / `Ctrl+c` | Quit |
 
-Inside create/edit modals: use `Tab` / `Shift+Tab` to move between fields (`Title`, `Date`, `Start`, `End`, `Location`, `Description`), `Enter` to submit, and `Esc` to cancel. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
+Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it. Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides`. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
 
 ## Files & Environment Variables
 
 | Path / Variable | Purpose |
 |---|---|
+| `~/.config/gocal-tui/config.json` | Persisted theme preference |
 | `~/.config/gocal-tui/credentials.json` | Google OAuth2 Desktop client JSON |
 | `~/.config/gocal-tui/token.json` | Stored OAuth2 token (`0600`) |
 | `~/.local/share/gocal-tui/cache.db` | Local SQLite cache (WAL mode) |
+| `GOCAL_THEME` | Override TUI theme ID (also `--theme` CLI flag) |
 | `GOCAL_CREDENTIALS_PATH` | Override path to `credentials.json` |
 | `XDG_CONFIG_HOME` / `XDG_DATA_HOME` | Override XDG config and data base directories |
 

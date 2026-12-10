@@ -187,6 +187,8 @@ func renderFormatHint(st styles) string {
 func renderDockedBox(title, footer string, body []string, st styles, width int) string {
 	b := st.dockBorder
 	innerW := maxInt(width-2, 10)
+	maxRowW := maxInt(innerW-4, 4)
+	clip := lipgloss.NewStyle().MaxWidth(maxRowW)
 
 	titleSeg := " " + st.modalTitle.Render(title) + " "
 	topFill := maxInt(innerW-1-lipgloss.Width(titleSeg), 1)
@@ -195,12 +197,13 @@ func renderDockedBox(title, footer string, body []string, st styles, width int) 
 	lines := make([]string, 0, len(body)+2)
 	lines = append(lines, top)
 	for _, row := range body {
-		content := "  " + row
+		content := "  " + clip.Render(row)
 		pad := maxInt(innerW-lipgloss.Width(content), 0)
 		lines = append(lines, b.Render("│")+content+strings.Repeat(" ", pad)+b.Render("│"))
 	}
 
-	footSeg := " " + st.modalHint.Render(footer) + " "
+	footClip := lipgloss.NewStyle().MaxWidth(maxInt(innerW-5, 4)).Render(st.modalHint.Render(footer))
+	footSeg := " " + footClip + " "
 	botFill := maxInt(innerW-2-lipgloss.Width(footSeg), 1)
 	bot := b.Render("└"+strings.Repeat("─", botFill)) + footSeg + b.Render("──┘")
 	lines = append(lines, bot)
@@ -226,39 +229,36 @@ func renderThemeModal(m modalState, st styles, width, height int) string {
 }
 
 func renderHelpModal(st styles, width, height int) string {
-	boxW := minInt(maxInt(width-6, 44), 76)
+	boxW := minInt(maxInt(width-4, 44), 76)
 	row := func(k, desc string) string {
-		return st.statusKey.Render(fmt.Sprintf("%-11s", k)) + " " + st.detailValue.Render(desc)
+		return st.statusKey.Render(fmt.Sprintf("%-10s", k)) + " " + st.detailValue.Render(desc)
 	}
 	lines := []string{
 		st.modalTitle.Render("HELP — QUICK GUIDE"),
+		st.detailLabel.Render("NAVIGATION"),
+		row("j/k  g/G", "Move down/up  |  Jump to first/last event"),
+		row("h/l  t", "Prev/next day, week, or month  |  Jump to today"),
+		row("1 / 2 / 3", "Switch between Agenda, Week, and Month views"),
+		row("/  r  T", "Search (#work, p1)  |  Sync  |  Pick theme"),
 		"",
-		st.detailLabel.Render("MOVING AROUND"),
-		row("j / k", "Move down / up through events"),
-		row("h / l", "Jump to previous / next day (or week)"),
-		row("t", "Jump back to today"),
-		row("1 / 2", "Switch between Agenda list and Week grid"),
-		row("/", "Search events (try typing #work or p1)"),
-		row("r  |  T", "Sync with Google Calendar  |  Pick a color theme"),
-		row("?  |  q", "Open/close this guide  |  Quit"),
-		"",
-		st.detailLabel.Render("ADDING & EDITING"),
-		row("a", "Add a new event by typing in plain English"),
-		row("e", "Edit the selected event in one line"),
-		row("N", "Add or edit notes on the selected event"),
-		row("d", "Delete the selected event"),
+		st.detailLabel.Render("EVENTS & NOTES"),
+		row("a  |  e", "Add event in plain English  |  Edit selected event"),
+		row("N  |  d", "Add/edit notes on event  |  Delete event"),
 		"",
 		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
-		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9am-11am, for 45m"),
+		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9-11am, for 45m"),
 		row("Place", `@Cafe  or  @"Blue Bottle"`),
 		row("Priority", "p1 (high), p2 (medium), p3 (low)"),
-		row("Tags", "#work  #personal  #errands (add as many as you want)"),
-		row("Notes", "// anything after // becomes the event's note"),
-		st.itemMuted.Render("Example: ") +
-			st.detailValue.Render("Roadmap next mon 10am for 1h @HQ p1 #work // bring slides"),
-		"",
+		row("Tags", "#work  #personal  #errands"),
+		row("Notes", "// anything after // becomes the event note"),
+		st.itemMuted.Render("Ex: ") +
+			st.detailValue.Render("Roadmap next mon 10am for 1h @HQ p1 #work // slides"),
 		st.modalHint.Render("[?/esc/q] close help"),
 	}
-	box := st.modalBox.Width(boxW).Render(strings.Join(lines, "\n"))
+	maxInner := maxInt(height-4, 6)
+	if len(lines) > maxInner {
+		lines = lines[:maxInner]
+	}
+	box := st.modalBox.Width(boxW).Padding(0, 2).Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, box)
 }

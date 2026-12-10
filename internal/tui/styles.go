@@ -56,34 +56,56 @@ type palette struct {
 	muted  color.Color
 	border color.Color
 	accent color.Color
+	tag    color.Color
+	warn   color.Color
+	loc    color.Color
 	danger color.Color
+	link   color.Color
 	bgSel  color.Color
 	bgBar  color.Color
-	black  color.Color
+	onAcc  color.Color
+}
+
+func withFG(st lipgloss.Style, c color.Color) lipgloss.Style {
+	if c == nil {
+		return st
+	}
+	return st.Foreground(c)
+}
+
+func withBG(st lipgloss.Style, c color.Color) lipgloss.Style {
+	if c == nil {
+		return st
+	}
+	return st.Background(c)
 }
 
 func newStyles(p palette) styles {
+	barBase := withBG(withFG(lipgloss.NewStyle(), p.fg), p.bgBar).Padding(0, 1)
+	selBase := withBG(withFG(lipgloss.NewStyle(), p.bright), p.bgSel).Bold(true)
+	if p.bgSel == nil {
+		selBase = lipgloss.NewStyle().Reverse(true).Bold(true)
+	}
 	s := styles{
-		header:       lipgloss.NewStyle().Foreground(p.fg).Background(p.bgBar).Padding(0, 1),
-		headerActive: lipgloss.NewStyle().
-			Foreground(p.black).Background(p.accent).Bold(true).Padding(0, 1),
-		headerMuted: lipgloss.NewStyle().
-			Foreground(p.muted).Background(p.bgBar).Padding(0, 1),
+		header: barBase,
+		headerActive: withBG(withFG(lipgloss.NewStyle(), p.onAcc), p.accent).
+			Bold(true).Padding(0, 1),
+		headerMuted: withBG(withFG(lipgloss.NewStyle(), p.muted), p.bgBar).Padding(0, 1),
 		pane: lipgloss.NewStyle().
 			Border(lipgloss.NormalBorder()).BorderForeground(p.border).Padding(0, 1),
 		paneFocused: lipgloss.NewStyle().
-			Border(lipgloss.NormalBorder()).BorderForeground(p.fg).Padding(0, 1),
-		dateHeader:   lipgloss.NewStyle().Foreground(p.bright).Bold(true),
-		dateToday:    lipgloss.NewStyle().Foreground(p.accent).Bold(true),
-		item:         lipgloss.NewStyle().Foreground(p.fg),
-		itemSelected: lipgloss.NewStyle().Foreground(p.bright).Background(p.bgSel).Bold(true),
-		itemNext:     lipgloss.NewStyle().Foreground(p.accent),
-		itemTime:     lipgloss.NewStyle().Foreground(p.muted),
-		itemMuted:    lipgloss.NewStyle().Foreground(p.muted),
-		detailTitle:  lipgloss.NewStyle().Foreground(p.bright).Bold(true),
-		detailLabel:  lipgloss.NewStyle().Foreground(p.muted).Bold(true),
-		detailValue:  lipgloss.NewStyle().Foreground(p.fg),
-		detailLink:   lipgloss.NewStyle().Foreground(p.accent).Underline(true),
+			Border(lipgloss.NormalBorder()).BorderForeground(p.bright).Padding(0, 1),
+		dateHeader:   withFG(lipgloss.NewStyle(), p.bright).Bold(true),
+		dateToday:    withFG(lipgloss.NewStyle(), p.accent).Bold(true),
+		item:         withFG(lipgloss.NewStyle(), p.fg),
+		itemSelected: selBase,
+		itemNext:     withFG(lipgloss.NewStyle(), p.accent),
+		itemTime:     withFG(lipgloss.NewStyle(), p.muted),
+		itemMuted:    withFG(lipgloss.NewStyle(), p.muted),
+		detailTitle:  withFG(lipgloss.NewStyle(), p.bright).Bold(true),
+		detailLabel:  withFG(lipgloss.NewStyle(), p.muted).Bold(true),
+		detailValue:  withFG(lipgloss.NewStyle(), p.fg),
+		detailLink:   withFG(lipgloss.NewStyle(), p.link).Underline(true),
 	}
 	applyOverlayStyles(&s, p)
 	return s
@@ -93,28 +115,28 @@ func applyOverlayStyles(s *styles, p palette) {
 	s.weekCol = lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(p.border)
 	s.weekColToday = lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).BorderForeground(p.accent)
-	s.weekHeader = lipgloss.NewStyle().Foreground(p.bright).Bold(true)
-	s.weekHeaderToday = lipgloss.NewStyle().Foreground(p.accent).Bold(true)
+	s.weekHeader = withFG(lipgloss.NewStyle(), p.bright).Bold(true)
+	s.weekHeaderToday = withFG(lipgloss.NewStyle(), p.accent).Bold(true)
 	s.modalBox = lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).BorderForeground(p.bright).Padding(1, 2)
-	s.modalTitle = lipgloss.NewStyle().Foreground(p.accent).Bold(true)
-	s.modalLabel = lipgloss.NewStyle().Foreground(p.muted)
-	s.modalLabelActive = lipgloss.NewStyle().Foreground(p.bright).Bold(true)
-	s.modalError = lipgloss.NewStyle().Foreground(p.danger).Bold(true)
-	s.modalHint = lipgloss.NewStyle().Foreground(p.muted)
-	s.statusBar = lipgloss.NewStyle().Foreground(p.fg).Background(p.bgBar).Padding(0, 1)
-	s.statusKey = lipgloss.NewStyle().Foreground(p.bright).Bold(true)
-	s.statusError = lipgloss.NewStyle().Foreground(p.danger).Bold(true)
-	s.statusSync = lipgloss.NewStyle().Foreground(p.accent)
-	s.inputMuted = lipgloss.NewStyle().Foreground(p.muted)
-	s.inputCursor = lipgloss.NewStyle().Foreground(p.black).Background(p.accent)
-	s.inputValue = lipgloss.NewStyle().Foreground(p.bright)
-	s.dockBorder = lipgloss.NewStyle().Foreground(p.border)
-	s.hintDate = lipgloss.NewStyle().Foreground(p.accent)
-	s.hintLoc = lipgloss.NewStyle().Foreground(p.danger)
-	s.hintNote = lipgloss.NewStyle().Foreground(p.muted)
-	s.prioHigh = lipgloss.NewStyle().Foreground(p.danger).Bold(true)
-	s.prioMed = lipgloss.NewStyle().Foreground(p.accent).Bold(true)
-	s.prioLow = lipgloss.NewStyle().Foreground(p.muted).Bold(true)
-	s.tagBadge = lipgloss.NewStyle().Foreground(p.accent)
+	s.modalTitle = withFG(lipgloss.NewStyle(), p.accent).Bold(true)
+	s.modalLabel = withFG(lipgloss.NewStyle(), p.muted)
+	s.modalLabelActive = withFG(lipgloss.NewStyle(), p.bright).Bold(true)
+	s.modalError = withFG(lipgloss.NewStyle(), p.danger).Bold(true)
+	s.modalHint = withFG(lipgloss.NewStyle(), p.muted)
+	s.statusBar = withBG(withFG(lipgloss.NewStyle(), p.fg), p.bgBar).Padding(0, 1)
+	s.statusKey = withFG(lipgloss.NewStyle(), p.bright).Bold(true)
+	s.statusError = withFG(lipgloss.NewStyle(), p.danger).Bold(true)
+	s.statusSync = withFG(lipgloss.NewStyle(), p.accent)
+	s.inputMuted = withFG(lipgloss.NewStyle(), p.muted)
+	s.inputCursor = withBG(withFG(lipgloss.NewStyle(), p.onAcc), p.accent)
+	s.inputValue = withFG(lipgloss.NewStyle(), p.bright)
+	s.dockBorder = withFG(lipgloss.NewStyle(), p.border)
+	s.hintDate = withFG(lipgloss.NewStyle(), p.link)
+	s.hintLoc = withFG(lipgloss.NewStyle(), p.loc)
+	s.hintNote = withFG(lipgloss.NewStyle(), p.muted)
+	s.prioHigh = withFG(lipgloss.NewStyle(), p.danger).Bold(true)
+	s.prioMed = withFG(lipgloss.NewStyle(), p.warn).Bold(true)
+	s.prioLow = withFG(lipgloss.NewStyle(), p.muted).Bold(true)
+	s.tagBadge = withFG(lipgloss.NewStyle(), p.tag)
 }

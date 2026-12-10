@@ -48,6 +48,7 @@ type viewMode int
 const (
 	viewAgenda viewMode = iota
 	viewWeek
+	viewMonth
 )
 
 type syncDoneMsg struct {
@@ -220,10 +221,14 @@ func (a *App) View() tea.View {
 }
 
 func (a *App) renderMainView(height int) string {
-	if a.view == viewWeek {
+	switch a.view {
+	case viewWeek:
 		return renderWeekView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
+	case viewMonth:
+		return renderMonthView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
+	default:
+		return renderAgendaView(a.visible, a.cursor, a.now(), a.styles, a.width, height)
 	}
-	return renderAgendaView(a.visible, a.cursor, a.now(), a.styles, a.width, height)
 }
 
 func (a *App) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -272,6 +277,9 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "2":
 		a.view = viewWeek
 		a.rebuildVisible()
+	case "3":
+		a.view = viewMonth
+		a.rebuildVisible()
 	case "j", "down":
 		if a.cursor+1 < len(a.visible) {
 			a.cursor++
@@ -279,6 +287,12 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		if a.cursor > 0 {
 			a.cursor--
+		}
+	case "g":
+		a.cursor = 0
+	case "G":
+		if len(a.visible) > 0 {
+			a.cursor = len(a.visible) - 1
 		}
 	case "h", "left":
 		a.shiftAnchor(-1)
@@ -683,9 +697,12 @@ func (a *App) handleDeleteDone(m deleteDoneMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) shiftAnchor(dir int) {
-	if a.view == viewWeek {
+	switch a.view {
+	case viewWeek:
 		a.anchor = a.anchor.AddDate(0, 0, dir*7)
-	} else {
+	case viewMonth:
+		a.anchor = a.anchor.AddDate(0, dir, 0)
+	default:
 		a.anchor = a.anchor.AddDate(0, 0, dir)
 	}
 	a.reloadFromCache()
@@ -725,17 +742,23 @@ func (a *App) rebuildVisible() {
 	dayStart := time.Date(a.anchor.Year(), a.anchor.Month(), a.anchor.Day(), 0, 0, 0, 0, loc)
 	wStart := weekStart(a.anchor.In(loc))
 	wEnd := wStart.AddDate(0, 0, 7)
+	mStart, mEnd, _ := monthGridBounds(a.anchor.In(loc))
 
 	out := make([]model.Event, 0, len(a.events))
 	for _, ev := range a.events {
 		if ev.Status == model.Cancelled {
 			continue
 		}
-		if a.view == viewWeek {
+		switch a.view {
+		case viewWeek:
 			if !eventOverlapsDay(ev, wStart, wEnd) {
 				continue
 			}
-		} else {
+		case viewMonth:
+			if !eventOverlapsDay(ev, mStart, mEnd) {
+				continue
+			}
+		default:
 			agendaEnd := dayStart.AddDate(0, 0, 14)
 			if !eventOverlapsDay(ev, dayStart, agendaEnd) {
 				continue
@@ -792,34 +815,41 @@ func (a *App) primaryCalendarID() string {
 func (a *App) renderHeader() string {
 	agendaTab := a.styles.headerMuted.Render("1 AGENDA")
 	weekTab := a.styles.headerMuted.Render("2 WEEK")
-	if a.view == viewAgenda {
+	monthTab := a.styles.headerMuted.Render("3 MONTH")
+	switch a.view {
+	case viewAgenda:
 		agendaTab = a.styles.headerActive.Render("1 AGENDA")
-	} else {
+	case viewWeek:
 		weekTab = a.styles.headerActive.Render("2 WEEK")
+	case viewMonth:
+		monthTab = a.styles.headerActive.Render("3 MONTH")
 	}
 
 	var dateLabel string
-	if a.view == viewWeek {
+	switch a.view {
+	case viewWeek:
 		ws := weekStart(a.anchor.In(time.Local))
 		we := ws.AddDate(0, 0, 6)
 		dateLabel = fmt.Sprintf("%s - %s", ws.Format("02 Jan"), we.Format("02 Jan 2006"))
-	} else {
+	case viewMonth:
+		dateLabel = a.anchor.In(time.Local).Format("January 2006")
+	default:
 		as := a.anchor.In(time.Local)
 		ae := as.AddDate(0, 0, 13)
 		dateLabel = fmt.Sprintf("%s - %s", as.Format("02 Jan"), ae.Format("02 Jan 2006"))
 	}
 
-	left := agendaTab + " " + weekTab + " " + a.styles.header.Render(dateLabel)
+	left := agendaTab + " " + weekTab + " " + monthTab + " " + a.styles.header.Render(dateLabel)
 	if a.filterActive {
 		left = left + " " + a.filterInput.View(a.styles)
 	} else if a.filterQuery != "" {
 		left = left + " " + a.styles.statusSync.Render("FILTER: "+a.filterQuery)
 	}
-	return a.styles.header.Width(a.width).Render(left)
+	return a.styles.header.Width(a.width).MaxWidth(a.width).Render(left)
 }
 
 func (a *App) renderStatusBar() string {
-	hints := "j/k nav  h/l date  1/2 view  / find  a/e/N/d edit  T theme  ? help  q quit"
+	hints := "j/k nav  h/l date  1/2/3 view  / find  a/e/N/d edit  T theme  ? help  q quit"
 	var right string
 	switch {
 	case a.errMsg != "":
@@ -845,7 +875,7 @@ func (a *App) renderStatusBar() string {
 	left := truncateRunes(hints, avail)
 	gap := maxInt(a.width-lipgloss.Width(left)-lipgloss.Width(right)-2, 1)
 	line := left + strings.Repeat(" ", gap) + right
-	return a.styles.statusBar.Width(a.width).Render(line)
+	return a.styles.statusBar.Width(a.width).MaxWidth(a.width).Render(line)
 }
 
 func sortEvents(events []model.Event) {

@@ -51,21 +51,27 @@ func (a *App) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	bodyY := m.Y - 1
-	if a.view == viewWeek {
+	switch a.view {
+	case viewWeek:
 		a.handleWeekClick(m.X, bodyY, bodyH)
-		return a, nil
+	case viewMonth:
+		a.handleMonthClick(m.X, bodyY, bodyH)
+	default:
+		a.handleAgendaClick(m.X, bodyY, bodyH)
 	}
-	a.handleAgendaClick(m.X, bodyY, bodyH)
 	return a, nil
 }
 
 func (a *App) handleHeaderClick(x int) {
 	agendaW := lipgloss.Width(a.styles.headerActive.Render("1 AGENDA"))
 	weekW := lipgloss.Width(a.styles.headerActive.Render("2 WEEK"))
+	monthW := lipgloss.Width(a.styles.headerActive.Render("3 MONTH"))
 	agendaStart := 1
 	agendaEnd := agendaStart + agendaW
 	weekStartX := agendaEnd + 1
 	weekEndX := weekStartX + weekW
+	monthStartX := weekEndX + 1
+	monthEndX := monthStartX + monthW
 
 	if x >= agendaStart && x < agendaEnd {
 		if a.view != viewAgenda {
@@ -77,6 +83,13 @@ func (a *App) handleHeaderClick(x int) {
 	if x >= weekStartX && x < weekEndX {
 		if a.view != viewWeek {
 			a.view = viewWeek
+			a.rebuildVisible()
+		}
+		return
+	}
+	if x >= monthStartX && x < monthEndX {
+		if a.view != viewMonth {
+			a.view = viewMonth
 			a.rebuildVisible()
 		}
 	}
@@ -140,5 +153,43 @@ func (a *App) handleWeekClick(x, bodyY, bodyH int) {
 	evRow := innerRow - 2
 	if evRow >= 0 && evRow < len(dayEvIdxs) {
 		a.cursor = dayEvIdxs[evRow]
+	}
+}
+
+func (a *App) handleMonthClick(x, bodyY, bodyH int) {
+	gridH := maxInt(bodyH-4, 6)
+	if bodyY < 1 || bodyY >= gridH {
+		return
+	}
+	gridStart, _, weeks := monthGridBounds(a.anchor.In(time.Local))
+	availH := maxInt(gridH-1, weeks*3)
+	rowH := maxInt(availH/weeks, 3)
+
+	weekIdx := (bodyY - 1) / rowH
+	if weekIdx < 0 {
+		weekIdx = 0
+	}
+	if weekIdx >= weeks {
+		weekIdx = weeks - 1
+	}
+
+	w := maxInt(a.width, 21)
+	colW := maxInt(w/7, 3)
+	col := x / colW
+	if col < 0 {
+		col = 0
+	}
+	if col > 6 {
+		col = 6
+	}
+
+	day := gridStart.AddDate(0, 0, weekIdx*7+col)
+	dayEnd := day.AddDate(0, 0, 1)
+	a.anchor = day
+	for i, ev := range a.visible {
+		if eventOverlapsDay(ev, day, dayEnd) {
+			a.cursor = i
+			return
+		}
 	}
 }

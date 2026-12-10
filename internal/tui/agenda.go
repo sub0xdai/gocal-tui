@@ -87,6 +87,9 @@ func buildAgendaRows(
 		localStart := ev.Start.In(time.Local)
 		dKey := localStart.Format("2006-01-02")
 		if dKey != lastDate {
+			if lastDate != "" {
+				rows = append(rows, agendaRow{text: "", evIdx: -1})
+			}
 			label := localStart.Format("Mon 02 Jan 2006")
 			if dKey == todayKey {
 				label = st.dateToday.Render(label + "  TODAY")
@@ -116,8 +119,8 @@ func renderAgendaListPane(
 	innerH := maxInt(height-2, 1)
 
 	if len(events) == 0 {
-		body := st.itemMuted.Render("No events in range.")
-		return st.paneFocused.Width(width - 2).Height(innerH).Render(body)
+		body := st.itemMuted.Render("No events in range. Press 'a' to add or '?' for help.")
+		return st.paneFocused.Width(width).Height(height).Render(body)
 	}
 
 	rows, cursorRow := buildAgendaRows(events, cursor, now, innerW, st)
@@ -127,7 +130,7 @@ func renderAgendaListPane(
 		lines = append(lines, r.text)
 	}
 
-	return st.paneFocused.Width(width - 2).Height(innerH).Render(strings.Join(lines, "\n"))
+	return st.paneFocused.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles) string {
@@ -213,7 +216,7 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 
 	if ev == nil {
 		body := st.itemMuted.Render("Select an event to inspect details.")
-		return st.pane.Width(width - 2).Height(innerH).Render(body)
+		return st.pane.Width(width).Height(height).Render(body)
 	}
 
 	lines := []string{
@@ -259,7 +262,7 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 	if len(lines) > innerH {
 		lines = lines[:innerH]
 	}
-	return st.pane.Width(width - 2).Height(innerH).Render(strings.Join(lines, "\n"))
+	return st.pane.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func detailField(label, val string, maxW int, lblSt, valSt lipgloss.Style) string {

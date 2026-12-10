@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"unicode"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -72,6 +74,10 @@ func (t textInput) Update(msg tea.Msg) (textInput, tea.Cmd) {
 		if t.pos < len(t.value) {
 			t.pos++
 		}
+	case "alt+left", "alt+b":
+		t.pos = prevWordPos(t.value, t.pos)
+	case "alt+right", "alt+f":
+		t.pos = nextWordPos(t.value, t.pos)
 	case "home", "ctrl+a":
 		t.pos = 0
 	case "end", "ctrl+e":
@@ -79,6 +85,12 @@ func (t textInput) Update(msg tea.Msg) (textInput, tea.Cmd) {
 	case "ctrl+u":
 		t.value = t.value[t.pos:]
 		t.pos = 0
+	case "ctrl+k":
+		t.value = t.value[:t.pos]
+	case "ctrl+w", "alt+backspace":
+		cut := prevWordPos(t.value, t.pos)
+		t.value = append(t.value[:cut], t.value[t.pos:]...)
+		t.pos = cut
 	default:
 		key := km.Key()
 		if key.Text != "" {
@@ -109,13 +121,49 @@ func (t textInput) View(st styles) string {
 		return t.Prompt + valSt.Render(truncateRunes(string(t.value), t.width))
 	}
 
-	left := string(t.value[:t.pos])
+	visW := maxInt(t.width, 4)
+	start := 0
+	if t.pos >= visW {
+		start = t.pos - visW + 1
+	}
+	end := minInt(start+visW, len(t.value))
+	if end-start < visW && start > 0 {
+		start = maxInt(end-visW, 0)
+	}
+
+	relPos := t.pos - start
+	slice := t.value[start:end]
+
+	left := string(slice[:minInt(relPos, len(slice))])
 	cursorChar := " "
 	right := ""
-	if t.pos < len(t.value) {
-		cursorChar = string(t.value[t.pos])
-		right = string(t.value[t.pos+1:])
+	if relPos < len(slice) {
+		cursorChar = string(slice[relPos])
+		right = string(slice[relPos+1:])
+	} else if len(slice) >= visW && len(left) > 0 {
+		left = string(slice[1:])
 	}
-	body := valSt.Render(left) + cur.Render(cursorChar) + valSt.Render(right)
-	return t.Prompt + body
+	return t.Prompt + valSt.Render(left) + cur.Render(cursorChar) + valSt.Render(right)
+}
+
+func prevWordPos(r []rune, pos int) int {
+	i := pos
+	for i > 0 && unicode.IsSpace(r[i-1]) {
+		i--
+	}
+	for i > 0 && !unicode.IsSpace(r[i-1]) {
+		i--
+	}
+	return i
+}
+
+func nextWordPos(r []rune, pos int) int {
+	i := pos
+	for i < len(r) && !unicode.IsSpace(r[i]) {
+		i++
+	}
+	for i < len(r) && unicode.IsSpace(r[i]) {
+		i++
+	}
+	return i
 }

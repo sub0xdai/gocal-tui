@@ -101,7 +101,7 @@ func renderWeekColumn(
 		lines = lines[:innerH]
 	}
 
-	return colStyle.Width(innerW).Height(innerH).Render(strings.Join(lines, "\n"))
+	return colStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func formatWeekCell(ev model.Event, selected bool, maxW int, st styles) string {
@@ -119,11 +119,10 @@ func formatWeekCell(ev model.Event, selected bool, maxW int, st styles) string {
 
 func renderWeekDetailStrip(ev *model.Event, st styles, width, height int) string {
 	innerW := maxInt(width-4, 6)
-	innerH := maxInt(height-2, 1)
 
 	if ev == nil {
 		body := st.itemMuted.Render("No event selected.")
-		return st.pane.Width(width - 2).Height(innerH).Render(body)
+		return st.pane.Width(width).Height(height).Render(body)
 	}
 
 	titleText := eventTitle(*ev)
@@ -143,7 +142,7 @@ func renderWeekDetailStrip(ev *model.Event, st styles, width, height int) string
 	}
 	line2 := st.detailValue.Render(truncateRunes(meta, innerW))
 	body := line1 + "\n" + line2
-	return st.pane.Width(width - 2).Height(innerH).Render(body)
+	return st.pane.Width(width).Height(height).Render(body)
 }
 
 func eventOverlapsDay(ev model.Event, dayStart, dayEnd time.Time) bool {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
 )
@@ -467,6 +468,19 @@ func TestThemePickerLivePreviewPersistAndCancel(t *testing.T) {
 	if !strings.Contains(app.statusMsg, "Gruvbox") {
 		t.Fatalf("expected theme status message, got %q", app.statusMsg)
 	}
+
+	if th, ok := ThemeByID("monochrome"); !ok || th.ID != "brutalist" {
+		t.Fatalf("expected monochrome alias to resolve brutalist, got %+v ok=%v", th, ok)
+	}
+	if th, ok := ThemeByID("terminal"); !ok || th.ID != "terminal" {
+		t.Fatalf("expected terminal theme, got %+v ok=%v", th, ok)
+	}
+	for _, th := range Themes() {
+		app.applyTheme(th.ID)
+		if app.View().Content == "" {
+			t.Fatalf("empty view for theme %q", th.ID)
+		}
+	}
 }
 
 func TestCreateOptimisticReconcileAndRollback(t *testing.T) {
@@ -728,5 +742,136 @@ func TestPrioritiesTagsNotesDockAndHelpModal(t *testing.T) {
 	app.Update(keyPress("enter"))
 	if len(app.visible) != 1 || app.visible[0].ID != "ev-2" {
 		t.Fatalf("expected p1 filter to match ev-2, got %d", len(app.visible))
+	}
+}
+
+func TestMonthViewNavigationRenderAndMouse(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
+	app.Update(tea.WindowSizeMsg{Width: 105, Height: 34})
+
+	app.Update(keyPress("3"))
+	if app.view != viewMonth {
+		t.Fatal("expected viewMonth after pressing 3")
+	}
+	monthOut := app.View().Content
+	for _, want := range []string{"3 MONTH", "June 2026", "Mon", "Sun", "10*", "Standup"} {
+		if !strings.Contains(monthOut, want) {
+			t.Fatalf("expected %q in month view:\n%s", want, monthOut)
+		}
+	}
+
+	app.Update(keyPress("l"))
+	if app.anchor.Month() != time.July || !strings.Contains(app.View().Content, "July 2026") {
+		t.Fatalf("expected July 2026 after l, got anchor=%v", app.anchor)
+	}
+	app.Update(keyPress("h"))
+	if app.anchor.Month() != time.June {
+		t.Fatalf("expected June 2026 after h, got anchor=%v", app.anchor)
+	}
+
+	app.Update(keyPress("1"))
+	app.Update(tea.MouseClickMsg{X: 23, Y: 0, Button: tea.MouseLeft})
+	if app.view != viewMonth {
+		t.Fatal("expected clicking 3 MONTH tab to switch to month view")
+	}
+
+	colW := 105 / 7
+	friX := 4*colW + 2
+	app.Update(tea.MouseClickMsg{X: friX, Y: 7, Button: tea.MouseLeft})
+	if app.cursor != 2 {
+		t.Fatalf("expected clicking June 12 cell to select ev-3 (idx 2), got %d", app.cursor)
+	}
+
+	app.Update(tea.WindowSizeMsg{Width: 70, Height: 22})
+	if app.View().Content == "" {
+		t.Fatal("expected non-empty month view at 70x22")
+	}
+}
+
+func TestLayoutDimensionsExactFit(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	evs[0].Priority = model.PriorityHigh
+	evs[0].Tags = []string{"work", "urgent"}
+	cache := newFakeCache(cals, evs)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
+
+	checkFit := func(label string, w, h int) {
+		t.Helper()
+		content := app.View().Content
+		lines := strings.Split(content, "\n")
+		if len(lines) > h {
+			t.Fatalf("%s (%dx%d): rendered %d lines, exceeds height %d", label, w, h, len(lines), h)
+		}
+		for i, ln := range lines {
+			if lw := lipgloss.Width(ln); lw > w {
+				t.Fatalf("%s (%dx%d): line %d visual width %d exceeds %d", label, w, h, i, lw, w)
+			}
+		}
+	}
+
+	for _, sz := range [][2]int{{100, 30}, {80, 24}} {
+		w, h := sz[0], sz[1]
+		app.Update(tea.WindowSizeMsg{Width: w, Height: h})
+
+		app.Update(keyPress("1"))
+		checkFit("agenda", w, h)
+
+		app.Update(keyPress("2"))
+		checkFit("week", w, h)
+
+		app.Update(keyPress("3"))
+		checkFit("month", w, h)
+
+		app.Update(keyPress("a"))
+		longInput := "Very long event title tomorrow 10am-11:30am " +
+			"@Conference Room B p1 #work #launch // extra detailed notes here"
+		typeString(app, longInput)
+		checkFit("docked-add-long", w, h)
+		app.Update(keyPress("esc"))
+
+		app.Update(keyPress("?"))
+		checkFit("help", w, h)
+		app.Update(keyPress("esc"))
+	}
+
+	app.Update(keyPress("1"))
+	app.Update(keyPress("G"))
+	if app.cursor != len(app.visible)-1 {
+		t.Fatalf("expected G to jump to last event, got %d", app.cursor)
+	}
+	app.Update(keyPress("g"))
+	if app.cursor != 0 {
+		t.Fatalf("expected g to jump to first event, got %d", app.cursor)
+	}
+}
+
+func TestTextInputScrollingAndWordEditing(t *testing.T) {
+	st := newStyles(DefaultTheme().palette)
+	ti := newInput("", "", 20)
+	ti.Focus()
+
+	long := "Ship release tomorrow 10am @HQ p1 #work // very long note"
+	for _, r := range long {
+		ti, _ = ti.Update(keyPress(string(r)))
+	}
+	rendered := ti.View(st)
+	if w := lipgloss.Width(rendered); w > 20+len(ti.Prompt) {
+		t.Fatalf("scrolled input width = %d, exceeds %d", w, 20+len(ti.Prompt))
+	}
+
+	ti, _ = ti.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	if strings.HasSuffix(ti.Value(), "note") {
+		t.Fatalf("expected ctrl+w to delete last word, got %q", ti.Value())
+	}
+
+	ti, _ = ti.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	ti, _ = ti.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModAlt})
+	ti, _ = ti.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if ti.Value() != "Ship " {
+		t.Fatalf("expected alt+right + ctrl+k to leave 'Ship ', got %q", ti.Value())
 	}
 }

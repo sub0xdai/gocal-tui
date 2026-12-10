@@ -27,8 +27,10 @@ type styles struct {
 	detailLink       lipgloss.Style
 	weekCol          lipgloss.Style
 	weekColToday     lipgloss.Style
+	weekColFocused   lipgloss.Style
 	weekHeader       lipgloss.Style
 	weekHeaderToday  lipgloss.Style
+	modeBadge        lipgloss.Style
 	modalBox         lipgloss.Style
 	modalTitle       lipgloss.Style
 	modalLabel       lipgloss.Style
@@ -129,8 +131,10 @@ func newStyles(p palette) styles {
 func applyOverlayStyles(s *styles, p palette, bdr lipgloss.Border) {
 	s.weekCol = lipgloss.NewStyle().Border(bdr).BorderForeground(p.border)
 	s.weekColToday = lipgloss.NewStyle().Border(bdr).BorderForeground(p.accent)
+	s.weekColFocused = lipgloss.NewStyle().Border(bdr).BorderForeground(p.borderFocus)
 	s.weekHeader = withFG(lipgloss.NewStyle(), p.headerFg).Bold(true)
 	s.weekHeaderToday = withFG(lipgloss.NewStyle(), p.accent).Bold(true)
+	s.modeBadge = withBG(withFG(lipgloss.NewStyle(), p.onAcc), p.accent).Bold(true).Padding(0, 1)
 	s.modalBox = lipgloss.NewStyle().Border(bdr).BorderForeground(p.borderFocus).Padding(1, 2)
 	s.modalTitle = withFG(lipgloss.NewStyle(), p.accent).Bold(true)
 	s.modalLabel = withFG(lipgloss.NewStyle(), p.muted)

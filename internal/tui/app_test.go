@@ -263,12 +263,20 @@ func TestNavigationViewSwitchAndResize(t *testing.T) {
 
 	prevAnchor := app.anchor
 	app.Update(keyPress("l"))
-	if !app.anchor.Equal(prevAnchor.AddDate(0, 0, 7)) {
-		t.Fatalf("expected +7 days in week view, got %v", app.anchor)
+	if !app.anchor.Equal(prevAnchor.AddDate(0, 0, 1)) {
+		t.Fatalf("expected +1 day column in week view on l, got %v", app.anchor)
 	}
 	app.Update(keyPress("h"))
 	if !app.anchor.Equal(prevAnchor) {
 		t.Fatalf("expected anchor restored after h, got %v", app.anchor)
+	}
+	app.Update(keyPress("]"))
+	if !app.anchor.Equal(prevAnchor.AddDate(0, 0, 7)) {
+		t.Fatalf("expected +7 days in week view on ], got %v", app.anchor)
+	}
+	app.Update(keyPress("["))
+	if !app.anchor.Equal(prevAnchor) {
+		t.Fatalf("expected anchor restored after [, got %v", app.anchor)
 	}
 
 	app.Update(keyPress("1"))
@@ -782,13 +790,13 @@ func TestMonthViewNavigationRenderAndMouse(t *testing.T) {
 		}
 	}
 
-	app.Update(keyPress("l"))
+	app.Update(keyPress("]"))
 	if app.anchor.Month() != time.July || !strings.Contains(app.View().Content, "July 2026") {
-		t.Fatalf("expected July 2026 after l, got anchor=%v", app.anchor)
+		t.Fatalf("expected July 2026 after ], got anchor=%v", app.anchor)
 	}
-	app.Update(keyPress("h"))
+	app.Update(keyPress("["))
 	if app.anchor.Month() != time.June {
-		t.Fatalf("expected June 2026 after h, got anchor=%v", app.anchor)
+		t.Fatalf("expected June 2026 after [, got anchor=%v", app.anchor)
 	}
 
 	app.Update(keyPress("1"))
@@ -892,5 +900,101 @@ func TestTextInputScrollingAndWordEditing(t *testing.T) {
 	ti, _ = ti.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	if ti.Value() != "Ship " {
 		t.Fatalf("expected alt+right + ctrl+k to leave 'Ship ', got %q", ti.Value())
+	}
+}
+
+func TestNvimMonthSpatialAndDayDrillDown(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{})
+	app.Update(tea.WindowSizeMsg{Width: 105, Height: 34})
+
+	app.Update(keyPress("3"))
+	if app.modeLabel() != "NORMAL" {
+		t.Fatalf("expected NORMAL mode, got %q", app.modeLabel())
+	}
+	app.Update(keyPress("j"))
+	if app.anchor.Day() != 17 {
+		t.Fatalf("expected j in month grid to move +7d to June 17, got %v", app.anchor)
+	}
+	app.Update(keyPress("k"))
+	if app.anchor.Day() != 10 {
+		t.Fatalf("expected k in month grid to move -7d to June 10, got %v", app.anchor)
+	}
+	app.Update(keyPress("l"))
+	if app.anchor.Day() != 11 {
+		t.Fatalf("expected l in month grid to move +1d to June 11, got %v", app.anchor)
+	}
+	app.Update(keyPress("h"))
+	if app.anchor.Day() != 10 {
+		t.Fatalf("expected h in month grid to move -1d to June 10, got %v", app.anchor)
+	}
+
+	app.Update(keyPress("enter"))
+	if !app.monthDrill || app.modeLabel() != "DAY" {
+		t.Fatalf("expected DAY mode on enter, drill=%v mode=%q", app.monthDrill, app.modeLabel())
+	}
+	if !strings.Contains(app.View().Content, "DAY") {
+		t.Fatal("expected DAY mode badge in status bar")
+	}
+	if app.cursor != 0 {
+		t.Fatalf("expected cursor 0 on June 10 first event, got %d", app.cursor)
+	}
+	app.Update(keyPress("j"))
+	if app.cursor != 1 {
+		t.Fatalf("expected j in DAY mode to select second June 10 event, got %d", app.cursor)
+	}
+	app.Update(keyPress("esc"))
+	if app.monthDrill || app.modeLabel() != "NORMAL" {
+		t.Fatalf("expected esc to exit DAY mode, drill=%v mode=%q", app.monthDrill, app.modeLabel())
+	}
+}
+
+func TestNvimCommandLine(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	var savedTheme string
+	opts := Options{
+		Theme: "terminal",
+		SaveTheme: func(id string) error {
+			savedTheme = id
+			return nil
+		},
+	}
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, opts)
+
+	app.Update(keyPress(":"))
+	if app.modal.kind != modalCommand || app.modeLabel() != "COMMAND" {
+		t.Fatalf("expected COMMAND modal on :, kind=%v mode=%q", app.modal.kind, app.modeLabel())
+	}
+	typeString(app, "theme nord")
+	if !strings.Contains(app.View().Content, "switch theme to Nord") {
+		t.Fatalf("expected live command preview for theme nord:\n%s", app.View().Content)
+	}
+	app.Update(keyPress("enter"))
+	if app.themeID != "nord" || savedTheme != "nord" {
+		t.Fatalf("expected theme nord applied & saved, got %q / %q", app.themeID, savedTheme)
+	}
+
+	app.Update(keyPress("3"))
+	app.Update(keyPress("l"))
+	app.Update(keyPress(":"))
+	typeString(app, "Dentist 2pm @Clinic")
+	app.Update(keyPress("enter"))
+	if len(cache.ops) != 1 {
+		t.Fatalf("expected 1 created op from plain-English command line, got %d", len(cache.ops))
+	}
+	created := cache.ops[0].Event
+	if created.Summary != "Dentist" || created.Start.In(time.Local).Day() != 11 {
+		t.Fatalf("expected Dentist on focused June 11, got %+v", created)
+	}
+
+	app.Update(keyPress(":"))
+	typeString(app, "week")
+	app.Update(keyPress("enter"))
+	if app.view != viewWeek {
+		t.Fatalf("expected :week to switch to viewWeek, got %v", app.view)
 	}
 }

@@ -259,3 +259,27 @@ func TestParsePrioritiesAndTags(t *testing.T) {
 		t.Fatalf("expected PriorityLow for p3, got %+v err=%v", res3.Event, err)
 	}
 }
+
+func TestParseWithDefaultDate(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 12, 10, 11, 0, 0, 0, loc)
+	focused := time.Date(2026, 12, 18, 0, 0, 0, 0, loc)
+
+	res, err := ParseWithDefaultDate("Dentist 2pm", now, focused, loc)
+	if err != nil {
+		t.Fatalf("ParseWithDefaultDate: %v", err)
+	}
+	wantStart := time.Date(2026, 12, 18, 14, 0, 0, 0, loc)
+	if !res.Event.Start.Equal(wantStart) {
+		t.Fatalf("Start = %v, want %v", res.Event.Start, wantStart)
+	}
+
+	rel, err := ParseWithDefaultDate("Lunch tomorrow 12:30", now, focused, loc)
+	if err != nil {
+		t.Fatalf("ParseWithDefaultDate explicit: %v", err)
+	}
+	wantRel := time.Date(2026, 12, 11, 12, 30, 0, 0, loc)
+	if !rel.Event.Start.Equal(wantRel) {
+		t.Fatalf("explicit tomorrow Start = %v, want %v", rel.Event.Start, wantRel)
+	}
+}

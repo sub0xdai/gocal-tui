@@ -18,6 +18,7 @@ const (
 	modalAdd
 	modalEdit
 	modalNotes
+	modalCommand
 	modalDelete
 	modalTheme
 	modalHelp
@@ -40,6 +41,7 @@ func (m modalState) isDocked() bool {
 	return m.kind == modalAdd ||
 		m.kind == modalEdit ||
 		m.kind == modalNotes ||
+		m.kind == modalCommand ||
 		m.kind == modalDelete
 }
 
@@ -77,6 +79,17 @@ func openNotesModal(ev model.Event, width int) modalState {
 	}
 }
 
+func openCommandModal(width int) modalState {
+	w := maxInt(width-10, 24)
+	ti := newInput("", "", w)
+	ti.Prompt = ": "
+	ti.Focus()
+	return modalState{
+		kind:  modalCommand,
+		input: ti,
+	}
+}
+
 func openDeleteModal(ev model.Event) modalState {
 	return modalState{
 		kind:   modalDelete,
@@ -93,7 +106,8 @@ func openThemeModal(currentID string) modalState {
 }
 
 func (m *modalState) updateInput(msg tea.Msg) tea.Cmd {
-	if m.kind != modalAdd && m.kind != modalEdit && m.kind != modalNotes {
+	if m.kind != modalAdd && m.kind != modalEdit &&
+		m.kind != modalNotes && m.kind != modalCommand {
 		return nil
 	}
 	var cmd tea.Cmd
@@ -102,7 +116,7 @@ func (m *modalState) updateInput(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func renderDockedModal(m modalState, now time.Time, st styles, width int) string {
+func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width int) string {
 	boxW := maxInt(width, 32)
 	innerW := maxInt(boxW-6, 20)
 
@@ -117,9 +131,16 @@ func renderDockedModal(m modalState, now time.Time, st styles, width int) string
 			"",
 			m.input.View(st),
 			"",
-			renderComposerPreview(m, now, st, innerW),
+			renderComposerPreview(m, now, defaultDay, st, innerW),
 		}
 		return renderDockedBox(title, "[enter] save · [esc] cancel", body, st, boxW)
+	case modalCommand:
+		m.input.SetWidth(innerW - 2)
+		body := []string{
+			m.input.View(st),
+			renderCommandPreview(m, now, defaultDay, st, innerW),
+		}
+		return renderDockedBox("COMMAND", "[enter] run · [esc] cancel", body, st, boxW)
 	case modalNotes:
 		m.input.SetWidth(innerW - 2)
 		body := []string{
@@ -143,7 +164,62 @@ func renderDockedModal(m modalState, now time.Time, st styles, width int) string
 	return ""
 }
 
-func renderComposerPreview(m modalState, now time.Time, st styles, innerW int) string {
+func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, innerW int) string {
+	if m.errMsg != "" {
+		return st.modalError.Render(truncateRunes(m.errMsg, innerW))
+	}
+	raw := strings.TrimSpace(m.input.Value())
+	if raw == "" {
+		return st.itemMuted.Render(
+			"commands: add <event> | theme [id] | sync | today | day/week/month | help | q",
+		)
+	}
+	cmd, arg := splitCommandInput(raw)
+	switch cmd {
+	case "q", "quit":
+		return st.hintDate.Render("→ quit gocal")
+	case "sync", "w":
+		return st.hintDate.Render("→ sync Google Calendar")
+	case "today", "t":
+		return st.hintDate.Render("→ jump to today")
+	case "day", "1":
+		return st.hintDate.Render("→ switch to 1 DAY view")
+	case "week", "2":
+		return st.hintDate.Render("→ switch to 2 WEEK view")
+	case "month", "3":
+		return st.hintDate.Render("→ switch to 3 MONTH view")
+	case "help", "h":
+		return st.hintDate.Render("→ open help guide")
+	case "theme":
+		if arg == "" {
+			return st.hintDate.Render("→ open theme picker")
+		}
+		if th, ok := ThemeByID(arg); ok {
+			return st.hintDate.Render("→ switch theme to " + th.Name)
+		}
+		return st.modalError.Render("unknown theme: " + arg)
+	case "add", "a":
+		if arg == "" {
+			return renderFormatHint(st)
+		}
+		return renderNLPPreviewLine(arg, now, defaultDay, st, innerW)
+	default:
+		return renderNLPPreviewLine(raw, now, defaultDay, st, innerW)
+	}
+}
+
+func splitCommandInput(raw string) (string, string) {
+	s := strings.TrimLeft(strings.TrimSpace(raw), ":")
+	fields := strings.SplitN(s, " ", 2)
+	cmd := strings.ToLower(strings.TrimSpace(fields[0]))
+	arg := ""
+	if len(fields) == 2 {
+		arg = strings.TrimSpace(fields[1])
+	}
+	return cmd, arg
+}
+
+func renderComposerPreview(m modalState, now, defaultDay time.Time, st styles, innerW int) string {
 	if m.errMsg != "" {
 		return st.modalError.Render(truncateRunes(m.errMsg, innerW))
 	}
@@ -151,7 +227,11 @@ func renderComposerPreview(m modalState, now time.Time, st styles, innerW int) s
 	if raw == "" {
 		return renderFormatHint(st)
 	}
-	res, err := nlp.Parse(raw, now, time.Local)
+	return renderNLPPreviewLine(raw, now, defaultDay, st, innerW)
+}
+
+func renderNLPPreviewLine(raw string, now, defaultDay time.Time, st styles, innerW int) string {
+	res, err := nlp.ParseWithDefaultDate(raw, now, defaultDay, time.Local)
 	if err != nil {
 		return st.modalError.Render(truncateRunes(err.Error(), innerW))
 	}
@@ -240,11 +320,12 @@ func renderHelpModal(st styles, width, height int) string {
 	}
 	lines := []string{
 		st.modalTitle.Render("HELP — QUICK GUIDE"),
-		st.detailLabel.Render("NAVIGATION"),
-		row("j/k  g/G", "Move down/up  |  Jump to first/last event"),
-		row("h/l  t", "Prev/next day, week, or month  |  Jump to today"),
-		row("1 / 2 / 3", "Switch between Day, Week, and Month views"),
-		row("/  r  T", "Search (#work, p1)  |  Sync  |  Pick theme"),
+		st.detailLabel.Render("NAVIGATION (NVIM MODES)"),
+		row("h/j/k/l", "Move across days/cells (Month/Week) or events (Day)"),
+		row("[ / ] H/L", "Jump prev/next day, week, or month  |  t: today"),
+		row("Enter/Esc", "Drill into Month day events (DAY mode)  |  Esc back"),
+		row("1 / 2 / 3", "Switch Day, Week, Month  |  g/G: first/last event"),
+		row(":  |  /", "Command line (:add, :theme, :sync, :q)  |  Search"),
 		"",
 		st.detailLabel.Render("EVENTS & NOTES"),
 		row("a  |  e", "Add event in plain English  |  Edit selected event"),

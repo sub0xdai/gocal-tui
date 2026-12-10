@@ -87,6 +87,7 @@ type App struct {
 	height       int
 	view         viewMode
 	anchor       time.Time
+	monthDrill   bool
 	calendars    []model.Calendar
 	events       []model.Event
 	visible      []model.Event
@@ -201,7 +202,7 @@ func (a *App) View() tea.View {
 	var body string
 	switch {
 	case a.modal.isDocked():
-		dock := renderDockedModal(a.modal, a.now(), a.styles, a.width)
+		dock := renderDockedModal(a.modal, a.now(), a.anchor, a.styles, a.width)
 		dockH := lipgloss.Height(dock)
 		mainH := maxInt(bodyH-dockH, 4)
 		body = lipgloss.JoinVertical(lipgloss.Left, a.renderMainView(mainH), dock)
@@ -225,7 +226,9 @@ func (a *App) renderMainView(height int) string {
 	case viewWeek:
 		return renderWeekView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
 	case viewMonth:
-		return renderMonthView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
+		return renderMonthView(
+			a.visible, a.cursor, a.anchor, a.now(), a.monthDrill, a.styles, a.width, height,
+		)
 	default:
 		return renderAgendaView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
 	}
@@ -273,31 +276,37 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	case "1":
 		a.view = viewAgenda
+		a.monthDrill = false
 		a.rebuildVisible()
 	case "2":
 		a.view = viewWeek
+		a.monthDrill = false
 		a.rebuildVisible()
 	case "3":
 		a.view = viewMonth
+		a.monthDrill = false
 		a.rebuildVisible()
 	case "j", "down":
-		if a.cursor+1 < len(a.visible) {
-			a.cursor++
-		}
+		a.moveVertical(1)
 	case "k", "up":
-		if a.cursor > 0 {
-			a.cursor--
+		a.moveVertical(-1)
+	case "h", "left":
+		a.moveHorizontal(-1)
+	case "l", "right":
+		a.moveHorizontal(1)
+	case "[", "H":
+		a.shiftPeriod(-1)
+	case "]", "L":
+		a.shiftPeriod(1)
+	case "enter":
+		if a.view == viewMonth && !a.monthDrill {
+			a.monthDrill = true
+			a.snapCursorToAnchor()
 		}
 	case "g":
-		a.cursor = 0
+		a.jumpCursorEdge(true)
 	case "G":
-		if len(a.visible) > 0 {
-			a.cursor = len(a.visible) - 1
-		}
-	case "h", "left":
-		a.shiftAnchor(-1)
-	case "l", "right":
-		a.shiftAnchor(1)
+		a.jumpCursorEdge(false)
 	case "t":
 		a.anchor = a.now().In(time.Local)
 		a.reloadFromCache()
@@ -305,7 +314,13 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		a.filterActive = true
 		return a, a.filterInput.Focus()
+	case ":":
+		a.modal = openCommandModal(a.width)
 	case "esc":
+		if a.monthDrill {
+			a.monthDrill = false
+			return a, nil
+		}
 		if a.filterQuery != "" {
 			a.filterQuery = ""
 			a.filterInput.SetValue("")
@@ -322,6 +337,131 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return a.openWriteModal(msg.String())
 	}
 	return a, nil
+}
+
+func (a *App) moveVertical(delta int) {
+	if a.view == viewMonth && !a.monthDrill {
+		a.moveAnchorDays(delta * 7)
+		return
+	}
+	if a.view == viewWeek || (a.view == viewMonth && a.monthDrill) {
+		a.moveCursorWithinDay(delta)
+		return
+	}
+	next := a.cursor + delta
+	if next >= 0 && next < len(a.visible) {
+		a.cursor = next
+	}
+}
+
+func (a *App) moveHorizontal(delta int) {
+	if a.view == viewMonth && a.monthDrill {
+		a.moveAnchorDays(delta)
+		return
+	}
+	a.moveAnchorDays(delta)
+}
+
+func (a *App) moveAnchorDays(days int) {
+	a.anchor = a.anchor.AddDate(0, 0, days)
+	a.reloadFromCache()
+	a.snapCursorToAnchor()
+}
+
+func (a *App) shiftPeriod(dir int) {
+	switch a.view {
+	case viewWeek:
+		a.anchor = a.anchor.AddDate(0, 0, dir*7)
+	case viewMonth:
+		a.anchor = a.anchor.AddDate(0, dir, 0)
+	default:
+		a.anchor = a.anchor.AddDate(0, 0, dir)
+	}
+	a.reloadFromCache()
+	a.snapCursorToAnchor()
+}
+
+func (a *App) dayEventIndices(day time.Time) []int {
+	loc := time.Local
+	d := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+	dEnd := d.AddDate(0, 0, 1)
+	var idxs []int
+	for i, ev := range a.visible {
+		if eventOverlapsDay(ev, d, dEnd) {
+			idxs = append(idxs, i)
+		}
+	}
+	return idxs
+}
+
+func (a *App) moveCursorWithinDay(delta int) {
+	idxs := a.dayEventIndices(a.anchor)
+	if len(idxs) == 0 {
+		a.cursor = -1
+		return
+	}
+	pos := -1
+	for i, idx := range idxs {
+		if idx == a.cursor {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		a.cursor = idxs[0]
+		return
+	}
+	next := pos + delta
+	if next >= 0 && next < len(idxs) {
+		a.cursor = idxs[next]
+	}
+}
+
+func (a *App) jumpCursorEdge(first bool) {
+	if a.view == viewWeek || (a.view == viewMonth && a.monthDrill) {
+		idxs := a.dayEventIndices(a.anchor)
+		if len(idxs) == 0 {
+			a.cursor = -1
+			return
+		}
+		if first {
+			a.cursor = idxs[0]
+		} else {
+			a.cursor = idxs[len(idxs)-1]
+		}
+		return
+	}
+	if len(a.visible) == 0 {
+		a.cursor = 0
+		return
+	}
+	if first {
+		a.cursor = 0
+	} else {
+		a.cursor = len(a.visible) - 1
+	}
+}
+
+func (a *App) snapCursorToAnchor() {
+	if a.view == viewAgenda {
+		if len(a.visible) == 0 {
+			a.cursor = 0
+		} else if a.cursor < 0 || a.cursor >= len(a.visible) {
+			a.cursor = 0
+		}
+		return
+	}
+	idxs := a.dayEventIndices(a.anchor)
+	if len(idxs) == 0 {
+		a.cursor = -1
+		return
+	}
+	for _, idx := range idxs {
+		if idx == a.cursor {
+			return
+		}
+	}
+	a.cursor = idxs[0]
 }
 
 func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
@@ -418,7 +558,7 @@ func (a *App) submitModal() (tea.Model, tea.Cmd) {
 	switch a.modal.kind {
 	case modalAdd:
 		text := strings.TrimSpace(a.modal.input.Value())
-		res, err := nlp.Parse(text, a.now(), time.Local)
+		res, err := nlp.ParseWithDefaultDate(text, a.now(), a.anchor, time.Local)
 		if err != nil {
 			a.modal.errMsg = err.Error()
 			return a, nil
@@ -426,12 +566,99 @@ func (a *App) submitModal() (tea.Model, tea.Cmd) {
 		ev := res.Event
 		ev.CalendarID = a.primaryCalendarID()
 		return a.createEvent(ev)
+	case modalCommand:
+		return a.submitCommand()
 	case modalEdit:
 		return a.submitEdit()
 	case modalNotes:
 		return a.submitNotes()
 	}
 	return a, nil
+}
+
+func (a *App) submitCommand() (tea.Model, tea.Cmd) {
+	raw := strings.TrimSpace(a.modal.input.Value())
+	if raw == "" {
+		a.modal = modalState{}
+		return a, nil
+	}
+	cmd, arg := splitCommandInput(raw)
+	switch cmd {
+	case "q", "quit":
+		a.modal = modalState{}
+		return a, tea.Quit
+	case "sync", "w":
+		a.modal = modalState{}
+		return a.triggerSync()
+	case "today", "t":
+		a.modal = modalState{}
+		a.anchor = a.now().In(time.Local)
+		a.reloadFromCache()
+		a.jumpCursorToNext()
+		return a, nil
+	case "day", "1":
+		a.modal = modalState{}
+		a.view = viewAgenda
+		a.monthDrill = false
+		a.rebuildVisible()
+		return a, nil
+	case "week", "2":
+		a.modal = modalState{}
+		a.view = viewWeek
+		a.monthDrill = false
+		a.rebuildVisible()
+		a.snapCursorToAnchor()
+		return a, nil
+	case "month", "3":
+		a.modal = modalState{}
+		a.view = viewMonth
+		a.monthDrill = false
+		a.rebuildVisible()
+		a.snapCursorToAnchor()
+		return a, nil
+	case "help", "h":
+		a.modal = modalState{kind: modalHelp}
+		return a, nil
+	case "theme":
+		return a.execThemeCommand(arg)
+	case "add", "a":
+		return a.execNLPAdd(arg)
+	default:
+		return a.execNLPAdd(raw)
+	}
+}
+
+func (a *App) execThemeCommand(arg string) (tea.Model, tea.Cmd) {
+	if arg == "" {
+		a.modal = openThemeModal(a.themeID)
+		return a, nil
+	}
+	th, ok := ThemeByID(arg)
+	if !ok {
+		a.modal.errMsg = "unknown theme: " + arg
+		return a, nil
+	}
+	a.applyTheme(th.ID)
+	a.modal = modalState{}
+	if a.saveTheme != nil {
+		if err := a.saveTheme(th.ID); err != nil {
+			a.errMsg = err.Error()
+			return a, nil
+		}
+	}
+	a.statusMsg = "theme: " + th.Name
+	return a, nil
+}
+
+func (a *App) execNLPAdd(text string) (tea.Model, tea.Cmd) {
+	res, err := nlp.ParseWithDefaultDate(text, a.now(), a.anchor, time.Local)
+	if err != nil {
+		a.modal.errMsg = err.Error()
+		return a, nil
+	}
+	ev := res.Event
+	ev.CalendarID = a.primaryCalendarID()
+	return a.createEvent(ev)
 }
 
 func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
@@ -696,18 +923,6 @@ func (a *App) handleDeleteDone(m deleteDoneMsg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-func (a *App) shiftAnchor(dir int) {
-	switch a.view {
-	case viewWeek:
-		a.anchor = a.anchor.AddDate(0, 0, dir*7)
-	case viewMonth:
-		a.anchor = a.anchor.AddDate(0, dir, 0)
-	default:
-		a.anchor = a.anchor.AddDate(0, 0, dir)
-	}
-	a.reloadFromCache()
-}
-
 func (a *App) reloadFromCache() {
 	if a.cache == nil {
 		return
@@ -782,6 +997,9 @@ func (a *App) rebuildVisible() {
 	if a.cursor >= len(a.visible) {
 		a.cursor = maxInt(len(a.visible)-1, 0)
 	}
+	if a.view != viewAgenda {
+		a.snapCursorToAnchor()
+	}
 }
 
 func (a *App) jumpCursorToNext() {
@@ -846,8 +1064,36 @@ func (a *App) renderHeader() string {
 	return a.styles.header.Width(a.width).MaxWidth(a.width).Render(left)
 }
 
+func (a *App) modeLabel() string {
+	switch a.modal.kind {
+	case modalAdd, modalEdit, modalNotes:
+		return "INSERT"
+	case modalCommand:
+		return "COMMAND"
+	case modalTheme:
+		return "THEME"
+	case modalHelp:
+		return "HELP"
+	case modalDelete:
+		return "CONFIRM"
+	}
+	if a.filterActive {
+		return "SEARCH"
+	}
+	if a.view == viewMonth && a.monthDrill {
+		return "DAY"
+	}
+	return "NORMAL"
+}
+
 func (a *App) renderStatusBar() string {
-	hints := "j/k nav  h/l date  1/2/3 view  / find  a/e/N/d edit  T theme  ? help  q quit"
+	badge := a.styles.modeBadge.Render(a.modeLabel())
+	hints := "hjkl move  [/] jump  1/2/3 view  : cmd  a/e/N/d edit  ? help"
+	if a.view == viewMonth && !a.monthDrill {
+		hints = "hjkl day  Enter events  [/] month  1/2/3 view  : cmd  a add  ? help"
+	} else if a.view == viewMonth && a.monthDrill {
+		hints = "j/k event  a/e/N/d edit  Esc back to month  : cmd  ? help"
+	}
 	var right string
 	switch {
 	case a.errMsg != "":
@@ -865,12 +1111,13 @@ func (a *App) renderStatusBar() string {
 		right = a.styles.itemMuted.Render("ready")
 	}
 	if a.syncer != nil && a.pendingCount > 0 {
-		badge := a.styles.statusSync.Render(fmt.Sprintf("%d pending", a.pendingCount))
-		right = badge + "  " + right
+		pBadge := a.styles.statusSync.Render(fmt.Sprintf("%d pending", a.pendingCount))
+		right = pBadge + "  " + right
 	}
 
-	avail := maxInt(a.width-lipgloss.Width(right)-4, 0)
-	left := truncateRunes(hints, avail)
+	badgeW := lipgloss.Width(badge) + 2
+	avail := maxInt(a.width-badgeW-lipgloss.Width(right)-4, 0)
+	left := badge + "  " + truncateRunes(hints, avail)
 	gap := maxInt(a.width-lipgloss.Width(left)-lipgloss.Width(right)-2, 1)
 	line := left + strings.Repeat(" ", gap) + right
 	return a.styles.statusBar.Width(a.width).MaxWidth(a.width).Render(line)

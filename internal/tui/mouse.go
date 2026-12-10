@@ -76,6 +76,7 @@ func (a *App) handleHeaderClick(x int) {
 	if x >= agendaStart && x < agendaEnd {
 		if a.view != viewAgenda {
 			a.view = viewAgenda
+			a.monthDrill = false
 			a.rebuildVisible()
 		}
 		return
@@ -83,6 +84,7 @@ func (a *App) handleHeaderClick(x int) {
 	if x >= weekStartX && x < weekEndX {
 		if a.view != viewWeek {
 			a.view = viewWeek
+			a.monthDrill = false
 			a.rebuildVisible()
 		}
 		return
@@ -90,6 +92,7 @@ func (a *App) handleHeaderClick(x int) {
 	if x >= monthStartX && x < monthEndX {
 		if a.view != viewMonth {
 			a.view = viewMonth
+			a.monthDrill = false
 			a.rebuildVisible()
 		}
 	}
@@ -184,12 +187,6 @@ func (a *App) handleMonthClick(x, bodyY, bodyH int) {
 	}
 
 	day := gridStart.AddDate(0, 0, weekIdx*7+col)
-	dayEnd := day.AddDate(0, 0, 1)
 	a.anchor = day
-	for i, ev := range a.visible {
-		if eventOverlapsDay(ev, day, dayEnd) {
-			a.cursor = i
-			return
-		}
-	}
+	a.snapCursorToAnchor()
 }

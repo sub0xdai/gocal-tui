@@ -29,6 +29,14 @@ type token struct {
 }
 
 func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
+	return ParseWithDefaultDate(raw, now, now, loc)
+}
+
+func ParseWithDefaultDate(
+	raw string,
+	now, defaultDay time.Time,
+	loc *time.Location,
+) (Result, error) {
 	if loc == nil {
 		loc = now.Location()
 	}
@@ -43,6 +51,11 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 
 	localNow := now.In(loc)
 	baseDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
+	if defaultDay.IsZero() {
+		defaultDay = now
+	}
+	localDef := defaultDay.In(loc)
+	fallbackDay := time.Date(localDef.Year(), localDef.Month(), localDef.Day(), 0, 0, 0, 0, loc)
 
 	location := extractLocation(tokens)
 	priority := extractPriority(tokens)
@@ -51,7 +64,7 @@ func Parse(raw string, now time.Time, loc *time.Location) (Result, error) {
 	dur := extractDuration(tokens)
 	day, hasDate := extractDate(tokens, baseDay, loc)
 	if !hasDate {
-		day = baseDay
+		day = fallbackDay
 	}
 	startClock, endClock, hasTime, hasEnd := extractTime(tokens)
 	stripConnectors(tokens)

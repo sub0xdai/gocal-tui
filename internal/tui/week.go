@@ -35,6 +35,7 @@ func renderWeekView(
 
 	mon := weekStart(anchor.In(time.Local))
 	todayKey := now.In(time.Local).Format("2006-01-02")
+	focusKey := anchor.In(time.Local).Format("2006-01-02")
 
 	var selected *model.Event
 	if cursor >= 0 && cursor < len(events) {
@@ -50,7 +51,7 @@ func renderWeekView(
 		if d == 6 {
 			dayW = maxInt(width-colW*6, 3)
 		}
-		cols[d] = renderWeekColumn(day, todayKey, events, cursor, st, dayW, gridH)
+		cols[d] = renderWeekColumn(day, todayKey, focusKey, events, cursor, st, dayW, gridH)
 	}
 
 	grid := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
@@ -60,7 +61,7 @@ func renderWeekView(
 
 func renderWeekColumn(
 	day time.Time,
-	todayKey string,
+	todayKey, focusKey string,
 	events []model.Event,
 	cursor int,
 	st styles,
@@ -68,6 +69,7 @@ func renderWeekColumn(
 ) string {
 	dKey := day.Format("2006-01-02")
 	isToday := dKey == todayKey
+	isFocused := dKey == focusKey
 	innerW := maxInt(width-2, 1)
 	innerH := maxInt(height-2, 1)
 
@@ -78,9 +80,13 @@ func renderWeekColumn(
 	hdrText = truncateRunes(hdrText, innerW)
 
 	hdr := st.weekHeader.Render(hdrText)
-	colStyle := st.weekCol
 	if isToday {
 		hdr = st.weekHeaderToday.Render(hdrText)
+	}
+	colStyle := st.weekCol
+	if isFocused {
+		colStyle = st.weekColFocused
+	} else if isToday {
 		colStyle = st.weekColToday
 	}
 

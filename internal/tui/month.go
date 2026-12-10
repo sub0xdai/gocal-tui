@@ -29,6 +29,7 @@ func renderMonthView(
 	events []model.Event,
 	cursor int,
 	anchor, now time.Time,
+	drill bool,
 	st styles,
 	width, height int,
 ) string {
@@ -42,9 +43,12 @@ func renderMonthView(
 	gridStart, _, weeks := monthGridBounds(anchor.In(time.Local))
 	targetMonth := anchor.In(time.Local).Month()
 	todayKey := now.In(time.Local).Format("2006-01-02")
+	focusKey := anchor.In(time.Local).Format("2006-01-02")
 
 	detailH := 4
-	if height < weeks*3+detailH+1 {
+	if drill {
+		detailH = minInt(maxInt(height*38/100, 6), maxInt(height-weeks-2, 6))
+	} else if height < weeks*3+detailH+1 {
 		detailH = 0
 	}
 	gridH := maxInt(height-detailH, 4)
@@ -78,7 +82,9 @@ func renderMonthView(
 			if d == 6 {
 				dayW = maxInt(width-colW*6, 3)
 			}
-			cols[d] = renderMonthCell(day, targetMonth, todayKey, events, cursor, st, dayW, h)
+			cols[d] = renderMonthCell(
+				day, targetMonth, todayKey, focusKey, events, cursor, st, dayW, h,
+			)
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cols...))
 	}
@@ -87,8 +93,40 @@ func renderMonthView(
 	if detailH == 0 {
 		return grid
 	}
+	if drill {
+		panel := renderMonthDayPanel(anchor, events, cursor, now, st, width, detailH)
+		return lipgloss.JoinVertical(lipgloss.Left, grid, panel)
+	}
 	strip := renderWeekDetailStrip(selected, st, width, detailH)
 	return lipgloss.JoinVertical(lipgloss.Left, grid, strip)
+}
+
+func renderMonthDayPanel(
+	anchor time.Time,
+	events []model.Event,
+	cursor int,
+	now time.Time,
+	st styles,
+	width, height int,
+) string {
+	loc := time.Local
+	day := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, loc)
+	dayEnd := day.AddDate(0, 0, 1)
+
+	dayEvs := make([]model.Event, 0, 4)
+	dayCursor := -1
+	for i, ev := range events {
+		if eventOverlapsDay(ev, day, dayEnd) {
+			if i == cursor {
+				dayCursor = len(dayEvs)
+			}
+			dayEvs = append(dayEvs, ev)
+		}
+	}
+	if dayCursor < 0 && len(dayEvs) > 0 {
+		dayCursor = 0
+	}
+	return renderAgendaView(dayEvs, dayCursor, anchor, now, st, width, height)
 }
 
 func renderMonthHeaderRow(colW, width int, st styles) string {
@@ -107,7 +145,7 @@ func renderMonthHeaderRow(colW, width int, st styles) string {
 func renderMonthCell(
 	day time.Time,
 	targetMonth time.Month,
-	todayKey string,
+	todayKey, focusKey string,
 	events []model.Event,
 	cursor int,
 	st styles,
@@ -117,6 +155,7 @@ func renderMonthCell(
 	innerH := maxInt(height-2, 1)
 	dKey := day.Format("2006-01-02")
 	isToday := dKey == todayKey
+	isFocused := dKey == focusKey
 	inMonth := day.Month() == targetMonth
 
 	numText := day.Format("02")
@@ -126,10 +165,14 @@ func renderMonthCell(
 	numText = truncateRunes(numText, innerW)
 
 	colStyle := st.weekCol
+	if isFocused {
+		colStyle = st.weekColFocused
+	} else if isToday {
+		colStyle = st.weekColToday
+	}
 	var numLine string
 	switch {
 	case isToday:
-		colStyle = st.weekColToday
 		numLine = st.weekHeaderToday.Render(numText)
 	case inMonth:
 		numLine = st.weekHeader.Render(numText)

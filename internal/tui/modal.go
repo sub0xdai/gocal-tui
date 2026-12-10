@@ -238,7 +238,7 @@ func renderHelpModal(st styles, width, height int) string {
 		st.detailLabel.Render("NAVIGATION"),
 		row("j/k  g/G", "Move down/up  |  Jump to first/last event"),
 		row("h/l  t", "Prev/next day, week, or month  |  Jump to today"),
-		row("1 / 2 / 3", "Switch between Agenda, Week, and Month views"),
+		row("1 / 2 / 3", "Switch between Day, Week, and Month views"),
 		row("/  r  T", "Search (#work, p1)  |  Sync  |  Pick theme"),
 		"",
 		st.detailLabel.Render("EVENTS & NOTES"),

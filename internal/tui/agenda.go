@@ -12,7 +12,7 @@ import (
 func renderAgendaView(
 	events []model.Event,
 	cursor int,
-	now time.Time,
+	anchor, now time.Time,
 	st styles,
 	width, height int,
 ) string {
@@ -32,7 +32,7 @@ func renderAgendaView(
 	if width >= 90 {
 		listW := width * 48 / 100
 		detailW := width - listW
-		listBox := renderAgendaListPane(events, cursor, now, st, listW, height)
+		listBox := renderAgendaListPane(events, cursor, anchor, now, st, listW, height)
 		detailBox := renderEventDetailPane(selected, st, detailW, height)
 		return lipgloss.JoinHorizontal(lipgloss.Top, listBox, detailBox)
 	}
@@ -40,12 +40,12 @@ func renderAgendaView(
 	if width >= 50 && height >= 12 {
 		listH := height * 55 / 100
 		detailH := height - listH
-		listBox := renderAgendaListPane(events, cursor, now, st, width, listH)
+		listBox := renderAgendaListPane(events, cursor, anchor, now, st, width, listH)
 		detailBox := renderEventDetailPane(selected, st, width, detailH)
 		return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
 	}
 
-	return renderAgendaListPane(events, cursor, now, st, width, height)
+	return renderAgendaListPane(events, cursor, anchor, now, st, width, height)
 }
 
 type agendaRow struct {
@@ -72,33 +72,31 @@ func agendaListBounds(width, height int) (int, int) {
 func buildAgendaRows(
 	events []model.Event,
 	cursor int,
-	now time.Time,
+	anchor, now time.Time,
 	innerW int,
 	st styles,
 ) ([]agendaRow, int) {
 	nextIdx := findNextEventIndex(events, now)
+	localDay := anchor.In(time.Local)
 	todayKey := now.In(time.Local).Format("2006-01-02")
 
-	rows := make([]agendaRow, 0, len(events)*2)
-	lastDate := ""
-	cursorRow := 0
+	label := localDay.Format("Mon 02 Jan 2006")
+	var hdr string
+	if localDay.Format("2006-01-02") == todayKey {
+		hdr = st.dateToday.Render(label + "  TODAY")
+	} else {
+		hdr = st.dateHeader.Render(label)
+	}
+	countStr := fmt.Sprintf("  (%d)", len(events))
+	rows := make([]agendaRow, 0, len(events)+3)
+	rows = append(
+		rows,
+		agendaRow{text: hdr + st.itemMuted.Render(countStr), evIdx: -1},
+		agendaRow{text: st.itemMuted.Render(strings.Repeat("-", minInt(innerW, 40))), evIdx: -1},
+	)
 
+	cursorRow := 0
 	for i, ev := range events {
-		localStart := ev.Start.In(time.Local)
-		dKey := localStart.Format("2006-01-02")
-		if dKey != lastDate {
-			if lastDate != "" {
-				rows = append(rows, agendaRow{text: "", evIdx: -1})
-			}
-			label := localStart.Format("Mon 02 Jan 2006")
-			if dKey == todayKey {
-				label = st.dateToday.Render(label + "  TODAY")
-			} else {
-				label = st.dateHeader.Render(label)
-			}
-			rows = append(rows, agendaRow{text: label, evIdx: -1})
-			lastDate = dKey
-		}
 		line := formatAgendaRow(ev, i == cursor, i == nextIdx, innerW, st)
 		if i == cursor {
 			cursorRow = len(rows)
@@ -111,19 +109,18 @@ func buildAgendaRows(
 func renderAgendaListPane(
 	events []model.Event,
 	cursor int,
-	now time.Time,
+	anchor, now time.Time,
 	st styles,
 	width, height int,
 ) string {
 	innerW := maxInt(width-4, 6)
 	innerH := maxInt(height-2, 1)
 
+	rows, cursorRow := buildAgendaRows(events, cursor, anchor, now, innerW, st)
 	if len(events) == 0 {
-		body := st.itemMuted.Render("No events in range. Press 'a' to add or '?' for help.")
-		return st.paneFocused.Width(width).Height(height).Render(body)
+		msg := st.itemMuted.Render("No events on this day. Press 'a' to add or h/l to change day.")
+		rows = append(rows, agendaRow{text: msg, evIdx: -1})
 	}
-
-	rows, cursorRow := buildAgendaRows(events, cursor, now, innerW, st)
 	startRow, endRow := visibleWindow(len(rows), cursorRow, innerH)
 	lines := make([]string, 0, endRow-startRow)
 	for _, r := range rows[startRow:endRow] {

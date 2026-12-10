@@ -227,7 +227,7 @@ func (a *App) renderMainView(height int) string {
 	case viewMonth:
 		return renderMonthView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
 	default:
-		return renderAgendaView(a.visible, a.cursor, a.now(), a.styles, a.width, height)
+		return renderAgendaView(a.visible, a.cursor, a.anchor, a.now(), a.styles, a.width, height)
 	}
 }
 
@@ -759,8 +759,8 @@ func (a *App) rebuildVisible() {
 				continue
 			}
 		default:
-			agendaEnd := dayStart.AddDate(0, 0, 14)
-			if !eventOverlapsDay(ev, dayStart, agendaEnd) {
+			dayEnd := dayStart.AddDate(0, 0, 1)
+			if !eventOverlapsDay(ev, dayStart, dayEnd) {
 				continue
 			}
 		}
@@ -813,12 +813,12 @@ func (a *App) primaryCalendarID() string {
 }
 
 func (a *App) renderHeader() string {
-	agendaTab := a.styles.headerMuted.Render("1 AGENDA")
+	agendaTab := a.styles.headerMuted.Render("1 DAY")
 	weekTab := a.styles.headerMuted.Render("2 WEEK")
 	monthTab := a.styles.headerMuted.Render("3 MONTH")
 	switch a.view {
 	case viewAgenda:
-		agendaTab = a.styles.headerActive.Render("1 AGENDA")
+		agendaTab = a.styles.headerActive.Render("1 DAY")
 	case viewWeek:
 		weekTab = a.styles.headerActive.Render("2 WEEK")
 	case viewMonth:
@@ -834,9 +834,7 @@ func (a *App) renderHeader() string {
 	case viewMonth:
 		dateLabel = a.anchor.In(time.Local).Format("January 2006")
 	default:
-		as := a.anchor.In(time.Local)
-		ae := as.AddDate(0, 0, 13)
-		dateLabel = fmt.Sprintf("%s - %s", as.Format("02 Jan"), ae.Format("02 Jan 2006"))
+		dateLabel = a.anchor.In(time.Local).Format("Mon 02 Jan 2006")
 	}
 
 	left := agendaTab + " " + weekTab + " " + monthTab + " " + a.styles.header.Render(dateLabel)

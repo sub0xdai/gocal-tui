@@ -63,7 +63,7 @@ func (a *App) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) handleHeaderClick(x int) {
-	agendaW := lipgloss.Width(a.styles.headerActive.Render("1 AGENDA"))
+	agendaW := lipgloss.Width(a.styles.headerActive.Render("1 DAY"))
 	weekW := lipgloss.Width(a.styles.headerActive.Render("2 WEEK"))
 	monthW := lipgloss.Width(a.styles.headerActive.Render("3 MONTH"))
 	agendaStart := 1
@@ -105,7 +105,7 @@ func (a *App) handleAgendaClick(x, bodyY, bodyH int) {
 	}
 	innerW := maxInt(listW-4, 6)
 	innerH := maxInt(listH-2, 1)
-	rows, cursorRow := buildAgendaRows(a.visible, a.cursor, a.now(), innerW, a.styles)
+	rows, cursorRow := buildAgendaRows(a.visible, a.cursor, a.anchor, a.now(), innerW, a.styles)
 	startRow, endRow := visibleWindow(len(rows), cursorRow, innerH)
 	clickedIdx := startRow + (bodyY - 1)
 	if clickedIdx < startRow || clickedIdx >= endRow {

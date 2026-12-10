@@ -220,12 +220,20 @@ func TestInstantLoadAndInitSync(t *testing.T) {
 	if syncer.calls != 1 {
 		t.Fatalf("expected 1 sync call, got %d", syncer.calls)
 	}
-	if len(app.visible) != 3 {
-		t.Fatalf("expected 3 events after sync refresh, got %d", len(app.visible))
+	if len(app.visible) != 2 {
+		t.Fatalf("expected 2 events on today after sync refresh, got %d", len(app.visible))
 	}
 	view := app.View().Content
-	if !strings.Contains(view, "Design Review") {
-		t.Fatal("expected rendered view to contain synced event")
+	if !strings.Contains(view, "Design Review") || !strings.Contains(view, "1 DAY") {
+		t.Fatal("expected rendered day view to contain synced event and 1 DAY tab")
+	}
+	app.Update(keyPress("l"))
+	if !strings.Contains(app.View().Content, "No events on this day") {
+		t.Fatal("expected empty-day message on day with no events")
+	}
+	app.Update(keyPress("l"))
+	if len(app.visible) != 1 || app.visible[0].Summary != "Company Offsite" {
+		t.Fatalf("expected Company Offsite on +2d, got %+v", app.visible)
 	}
 }
 
@@ -302,7 +310,7 @@ func TestFilterAndClear(t *testing.T) {
 	}
 
 	app.Update(keyPress("esc"))
-	if app.filterQuery != "" || len(app.visible) != 3 {
+	if app.filterQuery != "" || len(app.visible) != 2 {
 		t.Fatalf("expected filter cleared on esc, got query=%q len=%d", app.filterQuery, len(app.visible))
 	}
 }
@@ -389,8 +397,9 @@ func TestQuickAddModal(t *testing.T) {
 	if _, ok := cache.events["primary/srv-qa-1"]; !ok {
 		t.Fatal("expected added event in cache")
 	}
-	if len(app.visible) != 4 {
-		t.Fatalf("expected 4 visible events, got %d", len(app.visible))
+	app.Update(keyPress("l"))
+	if len(app.visible) != 1 || app.visible[0].ID != "srv-qa-1" {
+		t.Fatalf("expected quick-added event visible on tomorrow, got %+v", app.visible)
 	}
 }
 
@@ -613,21 +622,21 @@ func TestMouseSupport(t *testing.T) {
 		t.Fatalf("expected MouseModeCellMotion, got %v", app.View().MouseMode)
 	}
 
-	app.Update(tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	app.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
 	if app.cursor != 1 {
-		t.Fatalf("expected clicking second agenda event row to select idx 1, got %d", app.cursor)
+		t.Fatalf("expected clicking second day event row to select idx 1, got %d", app.cursor)
 	}
 
-	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if app.cursor != 2 {
-		t.Fatalf("expected wheel down to move cursor to 2, got %d", app.cursor)
-	}
 	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if app.cursor != 0 {
+		t.Fatalf("expected wheel up to move cursor to 0, got %d", app.cursor)
+	}
+	app.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
 	if app.cursor != 1 {
-		t.Fatalf("expected wheel up to move cursor to 1, got %d", app.cursor)
+		t.Fatalf("expected wheel down to move cursor to 1, got %d", app.cursor)
 	}
 
-	app.Update(tea.MouseClickMsg{X: 13, Y: 0, Button: tea.MouseLeft})
+	app.Update(tea.MouseClickMsg{X: 10, Y: 0, Button: tea.MouseLeft})
 	if app.view != viewWeek {
 		t.Fatal("expected clicking 2 WEEK tab to switch to week view")
 	}
@@ -773,7 +782,7 @@ func TestMonthViewNavigationRenderAndMouse(t *testing.T) {
 	}
 
 	app.Update(keyPress("1"))
-	app.Update(tea.MouseClickMsg{X: 23, Y: 0, Button: tea.MouseLeft})
+	app.Update(tea.MouseClickMsg{X: 20, Y: 0, Button: tea.MouseLeft})
 	if app.view != viewMonth {
 		t.Fatal("expected clicking 3 MONTH tab to switch to month view")
 	}

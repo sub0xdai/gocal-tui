@@ -148,7 +148,7 @@ Adding (`a`) and editing (`e`) use a single-line natural-language composer docke
 go build ./... && go vet ./... && go test ./...
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for package layering and design rules, and [prd.md](prd.md) for the product specification.
+Architecture layering and policy rules are enforced in [internal/policy/policy_test.go](internal/policy/policy_test.go).
 
 ## License
 

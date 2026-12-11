@@ -21,8 +21,9 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/config"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
-	"google.golang.org/api/calendar/v3"
 )
+
+const calendarScope = "https://www.googleapis.com/auth/calendar"
 
 var (
 	defaultClientID     string
@@ -57,7 +58,7 @@ func InstallCredentials(srcPath string, paths config.Paths) error {
 	if err != nil {
 		return fmt.Errorf("read credentials %s: %w", srcPath, err)
 	}
-	if _, err := google.ConfigFromJSON(raw, calendar.CalendarScope); err != nil {
+	if _, err := google.ConfigFromJSON(raw, calendarScope); err != nil {
 		return fmt.Errorf("invalid Google OAuth credentials: %w", err)
 	}
 	return writeFileAtomic(paths.CredentialsPath, raw)
@@ -219,7 +220,7 @@ func loadConfig(path string) (*oauth2.Config, error) {
 		}
 		return nil, fmt.Errorf("read credentials: %w", err)
 	}
-	cfg, err := google.ConfigFromJSON(raw, calendar.CalendarScope)
+	cfg, err := google.ConfigFromJSON(raw, calendarScope)
 	if err != nil {
 		return nil, fmt.Errorf("parse credentials: %w", err)
 	}
@@ -235,7 +236,7 @@ func embeddedConfig() (*oauth2.Config, bool) {
 		ClientID:     id,
 		ClientSecret: strings.TrimSpace(defaultClientSecret),
 		Endpoint:     google.Endpoint,
-		Scopes:       []string{calendar.CalendarScope},
+		Scopes:       []string{calendarScope},
 	}, true
 }
 

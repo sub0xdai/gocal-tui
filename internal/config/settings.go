@@ -12,7 +12,9 @@ import (
 var ErrInvalidSettings = errors.New("config: invalid settings")
 
 type Settings struct {
-	Theme string `json:"theme,omitempty"`
+	Theme    string `json:"theme,omitempty"`
+	TodoFile string `json:"todo_file,omitempty"`
+	Editor   string `json:"editor,omitempty"`
 }
 
 func LoadSettings(path string) (Settings, error) {
@@ -30,6 +32,12 @@ func LoadSettings(path string) (Settings, error) {
 	}
 	if override := strings.TrimSpace(os.Getenv("GOCAL_THEME")); override != "" {
 		s.Theme = override
+	}
+	if override := strings.TrimSpace(os.Getenv("GOCAL_TASKS_FILE")); override != "" {
+		s.TodoFile = override
+	}
+	if override := strings.TrimSpace(os.Getenv("GOCAL_EDITOR")); override != "" {
+		s.Editor = override
 	}
 	return s, nil
 }

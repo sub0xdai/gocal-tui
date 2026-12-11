@@ -204,3 +204,72 @@ func TestQuickListAndAgendaOfflineCLI(t *testing.T) {
 		t.Fatalf("expected primary calendar in list output:\n%s", out.String())
 	}
 }
+
+func TestAgendaJSONMarkdownAndNextEvent(t *testing.T) {
+	now := time.Date(2026, 12, 11, 13, 45, 0, 0, time.UTC)
+	evs := []model.Event{
+		{
+			ID:         "allday",
+			CalendarID: "primary",
+			Summary:    "Offsite",
+			Kind:       model.AllDay,
+			Start:      time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC),
+			End:        time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			ID:          "e1",
+			CalendarID:  "primary",
+			Summary:     "Design Review",
+			Location:    "Room B",
+			MeetingLink: "https://meet.google.com/xyz",
+			Kind:        model.Timed,
+			Priority:    model.PriorityHigh,
+			Tags:        []string{"work"},
+			Start:       time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC),
+			End:         time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC),
+		},
+	}
+
+	var jsonBuf bytes.Buffer
+	if err := writeAgendaJSON(&jsonBuf, evs, time.UTC); err != nil {
+		t.Fatalf("writeAgendaJSON: %v", err)
+	}
+	if !strings.Contains(jsonBuf.String(), `"summary": "Design Review"`) ||
+		!strings.Contains(jsonBuf.String(), `"priority": "P1"`) {
+		t.Fatalf("unexpected JSON:\n%s", jsonBuf.String())
+	}
+
+	var mdBuf bytes.Buffer
+	if err := writeAgendaMarkdown(&mdBuf, evs, time.UTC); err != nil {
+		t.Fatalf("writeAgendaMarkdown: %v", err)
+	}
+	if !strings.Contains(mdBuf.String(), "## Fri 11 Dec 2026") ||
+		!strings.Contains(mdBuf.String(), "- 14:00-15:00 Design Review (Room B)") {
+		t.Fatalf("unexpected Markdown:\n%s", mdBuf.String())
+	}
+
+	ev, active := findNextOrActiveEvent(evs, now)
+	if ev == nil || active || ev.ID != "e1" {
+		t.Fatalf("expected upcoming e1, got ev=%+v active=%v", ev, active)
+	}
+	var shortBuf bytes.Buffer
+	if err := writeNextEvent(&shortBuf, ev, active, now, time.UTC, true, false); err != nil {
+		t.Fatalf("writeNextEvent short: %v", err)
+	}
+	if got := strings.TrimSpace(shortBuf.String()); got != "14:00 Design Review (in 15m)" {
+		t.Fatalf("short upcoming = %q", got)
+	}
+
+	during := time.Date(2026, 12, 11, 14, 42, 0, 0, time.UTC)
+	ev, active = findNextOrActiveEvent(evs, during)
+	if ev == nil || !active || ev.ID != "e1" {
+		t.Fatalf("expected active e1, got ev=%+v active=%v", ev, active)
+	}
+	shortBuf.Reset()
+	if err := writeNextEvent(&shortBuf, ev, active, during, time.UTC, true, false); err != nil {
+		t.Fatalf("writeNextEvent active: %v", err)
+	}
+	if got := strings.TrimSpace(shortBuf.String()); got != "NOW Design Review (18m left)" {
+		t.Fatalf("short active = %q", got)
+	}
+}

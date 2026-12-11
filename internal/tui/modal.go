@@ -46,8 +46,12 @@ func (m modalState) isDocked() bool {
 }
 
 func openAddModal(width int) modalState {
+	return openAddModalWithText("", width)
+}
+
+func openAddModalWithText(initial string, width int) modalState {
 	w := maxInt(width-10, 24)
-	ti := newInput("", "", w)
+	ti := newInput("", initial, w)
 	ti.Focus()
 	return modalState{
 		kind:  modalAdd,
@@ -80,8 +84,12 @@ func openNotesModal(ev model.Event, width int) modalState {
 }
 
 func openCommandModal(width int) modalState {
+	return openCommandModalWithText("", width)
+}
+
+func openCommandModalWithText(initial string, width int) modalState {
 	w := maxInt(width-10, 24)
-	ti := newInput("", "", w)
+	ti := newInput("", initial, w)
 	ti.Prompt = ": "
 	ti.Focus()
 	return modalState{
@@ -171,7 +179,7 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 	raw := strings.TrimSpace(m.input.Value())
 	if raw == "" {
 		return st.itemMuted.Render(
-			"commands: add <event> | theme [id] | sync | today | day/week/month | help | q",
+			"commands: add | todo <task> | tasks | edit | open | theme | sync | today | q",
 		)
 	}
 	cmd, arg := splitCommandInput(raw)
@@ -190,6 +198,17 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 		return st.hintDate.Render("→ switch to 3 MONTH view")
 	case "help", "h":
 		return st.hintDate.Render("→ open help guide")
+	case "tasks":
+		return st.hintDate.Render("→ toggle todo.txt tasks rail")
+	case "edit":
+		return st.hintDate.Render("→ edit selected event notes in $EDITOR")
+	case "open":
+		return st.hintDate.Render("→ open selected event meeting/calendar link")
+	case "todo":
+		if arg == "" {
+			return st.itemMuted.Render("format: todo (A) Ship feature +project @context due:2026-12-12")
+		}
+		return st.hintDate.Render("→ add task: " + truncateRunes(arg, maxInt(innerW-12, 8)))
 	case "theme":
 		if arg == "" {
 			return st.hintDate.Render("→ open theme picker")
@@ -324,12 +343,15 @@ func renderHelpModal(st styles, width, height int) string {
 		row("h/j/k/l", "Move across days/cells (Month/Week) or events (Day)"),
 		row("[ / ] H/L", "Jump prev/next day, week, or month  |  t: today"),
 		row("Enter/Esc", "Drill into Month day events (DAY mode)  |  Esc back"),
-		row("1 / 2 / 3", "Switch Day, Week, Month  |  g/G: first/last event"),
-		row(":  |  /", "Command line (:add, :theme, :sync, :q)  |  Search"),
+		row("1 / 2 / 3", "Switch Day, Week, Month  |  gg/G: first/last event"),
+		row(":  |  /", "Command line (:add, :todo, :edit, :open, :q)  |  Search"),
 		"",
-		st.detailLabel.Render("EVENTS & NOTES"),
+		st.detailLabel.Render("EVENTS, NOTES & TASKS"),
 		row("a  |  e", "Add event in plain English  |  Edit selected event"),
-		row("N  |  d", "Add/edit notes on event  |  Delete event"),
+		row("N  |  E", "Quick inline note  |  Edit full notes in $EDITOR"),
+		row("gx |  d", "Open meeting/event link  |  Delete event"),
+		row("s  |  Tab", "Toggle todo.txt rail  |  Switch Events/Tasks focus"),
+		row("x  |  b", "Mark task done  |  Time-block task onto calendar"),
 		"",
 		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
 		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9-11am, for 45m"),

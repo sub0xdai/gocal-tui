@@ -84,6 +84,13 @@ gocal agenda
 gocal agenda 2026-12-10 2026-12-15
 gocal agenda today +3d
 gocal agenda --offline
+gocal agenda today --format json
+gocal agenda today --format markdown
+
+# Print current or next upcoming event (fast local SQLite read for statuslines/tmux)
+gocal next
+gocal next --short
+gocal next --json
 
 # Quick-add an event using natural language
 gocal quick "Lunch with Alex tomorrow at 12:30 @Cafe p1 #work // bring slides"
@@ -101,14 +108,18 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | Key | Action |
 |---|---|
 | `j` / `k` or `↓` / `↑` | Move selection down / up |
-| `g` / `G` | Jump to first / last event |
+| `gg` / `G` | Jump to first / last event |
+| `gx` | Open selected event's meeting link (or Google Calendar link) |
 | `h` / `l` or `←` / `→` | Previous / next day (Agenda), week (Week), or month (Month) |
 | `1` / `2` / `3` | Switch between Agenda, Week, and Month views |
 | `t` | Jump to today |
 | `/` | Filter visible events (supports `#tag` and `p1`/`p2`/`p3`) |
+| `:` | Command line (`:add`, `:todo <task>`, `:tasks`, `:edit`, `:open`, `:theme`, `:sync`, `:q`) |
 | `a` / `n` | Add event in plain English (bottom-docked composer with live preview) |
 | `e` | Edit selected event inline in one line |
-| `N` | Add or edit notes on the selected event |
+| `N` / `E` | Inline note (`N`) or edit full multiline notes in `$EDITOR`/`nvim` (`E`) |
+| `s` / `Tab` | Toggle `todo.txt` task rail in `1 DAY` view / switch focus between Events and Tasks |
+| `x` / `b` | In Tasks pane: mark task done (`x`) or time-block onto calendar (`b`) |
 | `d` | Delete selected event (`y` to confirm) |
 | `T` | Select color theme (`terminal`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
 | `r` | Force background sync |
@@ -126,6 +137,8 @@ Adding (`a`) and editing (`e`) use a single-line natural-language composer docke
 | `~/.config/gocal-tui/token.json` | Stored OAuth2 token (`0600`) |
 | `~/.local/share/gocal-tui/cache.db` | Local SQLite cache (WAL mode) |
 | `GOCAL_THEME` | Override TUI theme ID (also `--theme` CLI flag) |
+| `GOCAL_TASKS_FILE` | Override path to `todo.txt` (also `TODO_FILE` / `TODO_DIR`) |
+| `GOCAL_EDITOR` | Override external notes editor (falls back to `$VISUAL`, `$EDITOR`, `nvim`) |
 | `GOCAL_CREDENTIALS_PATH` | Override path to `credentials.json` |
 | `XDG_CONFIG_HOME` / `XDG_DATA_HOME` | Override XDG config and data base directories |
 

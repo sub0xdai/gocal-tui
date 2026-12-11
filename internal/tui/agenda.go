@@ -9,10 +9,18 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/model"
 )
 
+type taskRailState struct {
+	tasks   []model.Task
+	cursor  int
+	show    bool
+	focused bool
+}
+
 func renderAgendaView(
 	events []model.Event,
 	cursor int,
 	anchor, now time.Time,
+	rail taskRailState,
 	st styles,
 	width, height int,
 ) string {
@@ -29,23 +37,48 @@ func renderAgendaView(
 		selected = &ev
 	}
 
+	listFocused := !rail.show || !rail.focused
+
 	if width >= 90 {
 		listW := width * 48 / 100
-		detailW := width - listW
-		listBox := renderAgendaListPane(events, cursor, anchor, now, st, listW, height)
-		detailBox := renderEventDetailPane(selected, st, detailW, height)
+		rightW := width - listW
+		listBox := renderAgendaListPane(
+			events, cursor, anchor, now, listFocused, st, listW, height,
+		)
+		if rail.show && height >= 10 {
+			detailH := height * 52 / 100
+			tasksH := height - detailH
+			detailBox := renderEventDetailPane(selected, st, rightW, detailH)
+			tasksBox := renderTasksPane(
+				rail.tasks, rail.cursor, rail.focused, now, st, rightW, tasksH,
+			)
+			rightCol := lipgloss.JoinVertical(lipgloss.Left, detailBox, tasksBox)
+			return lipgloss.JoinHorizontal(lipgloss.Top, listBox, rightCol)
+		}
+		detailBox := renderEventDetailPane(selected, st, rightW, height)
 		return lipgloss.JoinHorizontal(lipgloss.Top, listBox, detailBox)
 	}
 
 	if width >= 50 && height >= 12 {
 		listH := height * 55 / 100
-		detailH := height - listH
-		listBox := renderAgendaListPane(events, cursor, anchor, now, st, width, listH)
-		detailBox := renderEventDetailPane(selected, st, width, detailH)
+		bottomH := height - listH
+		listBox := renderAgendaListPane(
+			events, cursor, anchor, now, listFocused, st, width, listH,
+		)
+		if rail.show {
+			tasksBox := renderTasksPane(
+				rail.tasks, rail.cursor, rail.focused, now, st, width, bottomH,
+			)
+			return lipgloss.JoinVertical(lipgloss.Left, listBox, tasksBox)
+		}
+		detailBox := renderEventDetailPane(selected, st, width, bottomH)
 		return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
 	}
 
-	return renderAgendaListPane(events, cursor, anchor, now, st, width, height)
+	if rail.show && rail.focused {
+		return renderTasksPane(rail.tasks, rail.cursor, true, now, st, width, height)
+	}
+	return renderAgendaListPane(events, cursor, anchor, now, listFocused, st, width, height)
 }
 
 type agendaRow struct {
@@ -110,6 +143,7 @@ func renderAgendaListPane(
 	events []model.Event,
 	cursor int,
 	anchor, now time.Time,
+	focused bool,
 	st styles,
 	width, height int,
 ) string {
@@ -127,7 +161,11 @@ func renderAgendaListPane(
 		lines = append(lines, r.text)
 	}
 
-	return st.paneFocused.Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	paneStyle := st.pane
+	if focused {
+		paneStyle = st.paneFocused
+	}
+	return paneStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles) string {

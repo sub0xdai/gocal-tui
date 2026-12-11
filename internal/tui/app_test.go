@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -871,8 +873,9 @@ func TestLayoutDimensionsExactFit(t *testing.T) {
 		t.Fatalf("expected G to jump to last event, got %d", app.cursor)
 	}
 	app.Update(keyPress("g"))
+	app.Update(keyPress("g"))
 	if app.cursor != 0 {
-		t.Fatalf("expected g to jump to first event, got %d", app.cursor)
+		t.Fatalf("expected gg to jump to first event, got %d", app.cursor)
 	}
 }
 
@@ -996,5 +999,145 @@ func TestNvimCommandLine(t *testing.T) {
 	app.Update(keyPress("enter"))
 	if app.view != viewWeek {
 		t.Fatalf("expected :week to switch to viewWeek, got %v", app.view)
+	}
+}
+
+type fakeTasks struct {
+	items []model.Task
+}
+
+func (f *fakeTasks) List(ctx context.Context) ([]model.Task, error) {
+	return append([]model.Task(nil), f.items...), nil
+}
+
+func (f *fakeTasks) Add(ctx context.Context, text string) (model.Task, error) {
+	t := model.Task{
+		Line: len(f.items) + 1,
+		Raw:  text,
+		Text: text,
+	}
+	f.items = append(f.items, t)
+	return t, nil
+}
+
+func (f *fakeTasks) Done(ctx context.Context, line int) error {
+	for i := range f.items {
+		if f.items[i].Line == line {
+			f.items[i].Done = true
+			return nil
+		}
+	}
+	return errors.New("not found")
+}
+
+func TestGXOpenLinkAndEditorNotes(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	evs[0].MeetingLink = "https://meet.google.com/abc-defg-hij"
+	evs[0].HTMLLink = "https://calendar.google.com/event/1"
+	evs[1].MeetingLink = ""
+	evs[1].HTMLLink = "https://calendar.google.com/event/2"
+	cache := newFakeCache(cals, evs)
+
+	var opened []string
+	opts := Options{
+		OpenURL: func(u string) error {
+			opened = append(opened, u)
+			return nil
+		},
+	}
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, opts)
+	app.cursor = 0
+
+	_, cmd := app.Update(keyPress("g"))
+	if cmd != nil {
+		t.Fatal("expected first g to wait for prefix")
+	}
+	_, cmd = app.Update(keyPress("x"))
+	if cmd == nil {
+		t.Fatal("expected gx to return open URL command")
+	}
+	app.Update(cmd())
+	if len(opened) != 1 || opened[0] != "https://meet.google.com/abc-defg-hij" {
+		t.Fatalf("opened = %v", opened)
+	}
+
+	app.cursor = 1
+	app.Update(keyPress("g"))
+	_, cmd = app.Update(keyPress("x"))
+	app.Update(cmd())
+	if len(opened) != 2 || opened[1] != "https://calendar.google.com/event/2" {
+		t.Fatalf("expected HTMLLink fallback, opened = %v", opened)
+	}
+
+	notePath := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(notePath, []byte("Line 1\nLine 2\n"), 0o600); err != nil {
+		t.Fatalf("write note: %v", err)
+	}
+	ev, _ := app.selectedEvent()
+	app.Update(editorDoneMsg{prev: ev, path: notePath})
+	updated, _ := app.selectedEvent()
+	if updated.Description != "Line 1\nLine 2" {
+		t.Fatalf("Description = %q, want multiline note", updated.Description)
+	}
+	if _, err := os.Stat(notePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected temp note file removed, stat err = %v", err)
+	}
+}
+
+func TestTasksRailToggleDoneBlockAndTodoCommand(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	tasks := &fakeTasks{
+		items: []model.Task{
+			{Line: 1, Text: "Ship PR +gocal", Priority: "A", Due: "2026-06-10"},
+			{Line: 2, Text: "Buy coffee @errands", Priority: "B"},
+		},
+	}
+	opts := Options{
+		Tasks:     tasks,
+		ShowTasks: true,
+	}
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, opts)
+	app.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+
+	if !app.showTasks || len(app.tasks) != 2 {
+		t.Fatalf("expected task rail open with 2 tasks, show=%v len=%d", app.showTasks, len(app.tasks))
+	}
+	if !strings.Contains(app.View().Content, "Ship PR +gocal") {
+		t.Fatal("expected task text rendered in 1 DAY view")
+	}
+
+	app.Update(keyPress("tab"))
+	if !app.focusTasks || app.modeLabel() != "TASKS" {
+		t.Fatalf("expected TASKS focus on tab, focus=%v mode=%q", app.focusTasks, app.modeLabel())
+	}
+
+	app.Update(keyPress("b"))
+	if app.modal.kind != modalAdd {
+		t.Fatalf("expected b to open modalAdd, got %v", app.modal.kind)
+	}
+	if !strings.Contains(app.modal.input.Value(), "Ship PR +gocal 2026-06-10 ") {
+		t.Fatalf("unexpected time-block seed: %q", app.modal.input.Value())
+	}
+	app.Update(keyPress("esc"))
+
+	app.Update(keyPress("tab"))
+	app.Update(keyPress("x"))
+	if len(app.tasks) != 1 || app.tasks[0].Line != 2 {
+		t.Fatalf("expected task 1 completed, remaining = %+v", app.tasks)
+	}
+
+	app.Update(keyPress(":"))
+	typeString(app, "todo Draft docs +gocal")
+	app.Update(keyPress("enter"))
+	if len(app.tasks) != 2 {
+		t.Fatalf("expected :todo to add task, len = %d", len(app.tasks))
+	}
+
+	app.Update(keyPress("s"))
+	if app.showTasks || app.focusTasks {
+		t.Fatalf("expected s to hide task rail, show=%v focus=%v", app.showTasks, app.focusTasks)
 	}
 }

@@ -126,7 +126,7 @@ func renderMonthDayPanel(
 	if dayCursor < 0 && len(dayEvs) > 0 {
 		dayCursor = 0
 	}
-	return renderAgendaView(dayEvs, dayCursor, anchor, now, st, width, height)
+	return renderAgendaView(dayEvs, dayCursor, anchor, now, taskRailState{}, st, width, height)
 }
 
 func renderMonthHeaderRow(colW, width int, st styles) string {

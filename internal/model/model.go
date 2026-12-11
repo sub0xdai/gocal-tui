@@ -111,3 +111,14 @@ type PendingOp struct {
 	Event      Event
 	CreatedAt  time.Time
 }
+
+type Task struct {
+	Line     int
+	Raw      string
+	Text     string
+	Done     bool
+	Priority string
+	Due      string
+	Projects []string
+	Contexts []string
+}

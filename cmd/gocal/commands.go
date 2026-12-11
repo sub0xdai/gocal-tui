@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
+	"github.com/sub0xdai/gocal-tui/internal/todotxt"
 	"github.com/sub0xdai/gocal-tui/internal/tui"
 )
 
@@ -37,12 +40,23 @@ func runTUI(ctx context.Context, themeFlag string) error {
 		syncer = sync.New(cache, client).WithQueue(cache, client)
 		writer = client
 	}
+	settings, _ := config.LoadSettings(paths.ConfigPath)
 	themeID := resolveTheme(paths.ConfigPath, themeFlag)
+	todoPath := todotxt.ResolvePath(settings.TodoFile, paths.DataDir)
+	todoStore := todotxt.New(todoPath)
 	opts := tui.Options{
 		Theme: themeID,
 		SaveTheme: func(id string) error {
-			return config.SaveSettings(paths.ConfigPath, config.Settings{Theme: id})
+			cur, err := config.LoadSettings(paths.ConfigPath)
+			if err != nil {
+				cur = settings
+			}
+			cur.Theme = id
+			return config.SaveSettings(paths.ConfigPath, cur)
 		},
+		Tasks:     todoStore,
+		ShowTasks: todoStore.Exists(),
+		Editor:    settings.Editor,
 	}
 	return tui.Run(ctx, cache, syncer, writer, opts)
 }
@@ -96,6 +110,9 @@ func newAuthCmd() *cobra.Command {
 
 func newAgendaCmd() *cobra.Command {
 	var offline bool
+	var format string
+	var asJSON bool
+	var asMarkdown bool
 	cmd := &cobra.Command{
 		Use:   "agenda [start] [end]",
 		Short: "print events from the local cache",
@@ -117,10 +134,56 @@ func newAgendaCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeAgenda(cmd.OutOrStdout(), events, time.Local)
+			outFmt, err := resolveAgendaFormat(format, asJSON, asMarkdown)
+			if err != nil {
+				return err
+			}
+			switch outFmt {
+			case "json":
+				return writeAgendaJSON(cmd.OutOrStdout(), events, time.Local)
+			case "markdown":
+				return writeAgendaMarkdown(cmd.OutOrStdout(), events, time.Local)
+			default:
+				return writeAgenda(cmd.OutOrStdout(), events, time.Local)
+			}
 		},
 	}
 	cmd.Flags().BoolVar(&offline, "offline", false, "read only from local cache")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json, or markdown")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output events as JSON")
+	cmd.Flags().BoolVar(&asMarkdown, "markdown", false, "output events as Markdown")
+	return cmd
+}
+
+func newNextCmd() *cobra.Command {
+	var short bool
+	var asJSON bool
+	var offline bool
+	cmd := &cobra.Command{
+		Use:   "next",
+		Short: "print the current or next upcoming event",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			paths, cache, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer cache.Close()
+			now := time.Now()
+			if !offline {
+				maybeSyncIfStale(cmd.Context(), paths, cache, now)
+			}
+			events, err := cache.Events(cmd.Context(), now.Add(-12*time.Hour), now.Add(24*time.Hour))
+			if err != nil {
+				return err
+			}
+			ev, active := findNextOrActiveEvent(events, now)
+			return writeNextEvent(cmd.OutOrStdout(), ev, active, now, time.Local, short, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&short, "short", false, "compact one-line format for statuslines")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output as JSON")
+	cmd.Flags().BoolVar(&offline, "offline", true, "read only from local cache")
 	return cmd
 }
 
@@ -485,4 +548,214 @@ func formatEventTime(ev model.Event, loc *time.Location) string {
 		return "All day"
 	}
 	return fmt.Sprintf("%s-%s", ev.Start.In(loc).Format("15:04"), ev.End.In(loc).Format("15:04"))
+}
+
+func resolveAgendaFormat(format string, asJSON, asMarkdown bool) (string, error) {
+	if asJSON && asMarkdown {
+		return "", errors.New("cannot combine --json and --markdown")
+	}
+	if asJSON {
+		return "json", nil
+	}
+	if asMarkdown {
+		return "markdown", nil
+	}
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "", "text":
+		return "text", nil
+	case "json":
+		return "json", nil
+	case "markdown", "md":
+		return "markdown", nil
+	default:
+		return "", fmt.Errorf("unknown format %q (want text, json, or markdown)", format)
+	}
+}
+
+type agendaJSONEvent struct {
+	ID          string   `json:"id"`
+	CalendarID  string   `json:"calendar_id"`
+	Summary     string   `json:"summary"`
+	Start       string   `json:"start"`
+	End         string   `json:"end"`
+	AllDay      bool     `json:"all_day"`
+	Location    string   `json:"location,omitempty"`
+	MeetingLink string   `json:"meeting_link,omitempty"`
+	HTMLLink    string   `json:"html_link,omitempty"`
+	Priority    string   `json:"priority,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+func toAgendaJSONEvent(ev model.Event, loc *time.Location) agendaJSONEvent {
+	return agendaJSONEvent{
+		ID:          ev.ID,
+		CalendarID:  ev.CalendarID,
+		Summary:     ev.Summary,
+		Start:       ev.Start.In(loc).Format(time.RFC3339),
+		End:         ev.End.In(loc).Format(time.RFC3339),
+		AllDay:      ev.Kind == model.AllDay,
+		Location:    ev.Location,
+		MeetingLink: ev.MeetingLink,
+		HTMLLink:    ev.HTMLLink,
+		Priority:    ev.Priority.Label(),
+		Tags:        ev.Tags,
+		Description: ev.Description,
+	}
+}
+
+func writeAgendaJSON(w io.Writer, events []model.Event, loc *time.Location) error {
+	out := make([]agendaJSONEvent, 0, len(events))
+	for _, ev := range events {
+		out = append(out, toAgendaJSONEvent(ev, loc))
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+func writeAgendaMarkdown(w io.Writer, events []model.Event, loc *time.Location) error {
+	if len(events) == 0 {
+		_, err := fmt.Fprintln(w, "_No events_")
+		return err
+	}
+	lastDay := ""
+	for _, ev := range events {
+		day := ev.Start.In(loc).Format("Mon 02 Jan 2006")
+		if day != lastDay {
+			if lastDay != "" {
+				if _, err := fmt.Fprintln(w); err != nil {
+					return err
+				}
+			}
+			if _, err := fmt.Fprintf(w, "## %s\n", day); err != nil {
+				return err
+			}
+			lastDay = day
+		}
+		line := fmt.Sprintf("- %s %s", formatEventTime(ev, loc), ev.Summary)
+		if ev.Location != "" {
+			line += fmt.Sprintf(" (%s)", ev.Location)
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findNextOrActiveEvent(events []model.Event, now time.Time) (*model.Event, bool) {
+	sorted := append([]model.Event(nil), events...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if !sorted[i].Start.Equal(sorted[j].Start) {
+			return sorted[i].Start.Before(sorted[j].Start)
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
+	var upcoming *model.Event
+	cutoff := now.Add(24 * time.Hour)
+	for i := range sorted {
+		ev := sorted[i]
+		if ev.Status == model.Cancelled || ev.Kind == model.AllDay {
+			continue
+		}
+		if !ev.Start.After(now) && ev.End.After(now) {
+			return &ev, true
+		}
+		if ev.Start.After(now) && !ev.Start.After(cutoff) && upcoming == nil {
+			evCopy := ev
+			upcoming = &evCopy
+		}
+	}
+	return upcoming, false
+}
+
+type nextJSONOutput struct {
+	Active  bool             `json:"active"`
+	Minutes int              `json:"minutes"`
+	Event   *agendaJSONEvent `json:"event,omitempty"`
+}
+
+func writeNextEvent(
+	w io.Writer,
+	ev *model.Event,
+	active bool,
+	now time.Time,
+	loc *time.Location,
+	short, asJSON bool,
+) error {
+	if asJSON {
+		out := nextJSONOutput{}
+		if ev != nil {
+			je := toAgendaJSONEvent(*ev, loc)
+			out.Active = active
+			out.Minutes = nextMinutes(*ev, active, now)
+			out.Event = &je
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	}
+	if ev == nil {
+		if short {
+			return nil
+		}
+		_, err := fmt.Fprintln(w, "no upcoming events")
+		return err
+	}
+	rel := formatRelMinutes(nextMinutes(*ev, active, now), active)
+	if short {
+		prefix := ev.Start.In(loc).Format("15:04")
+		if active {
+			prefix = "NOW"
+		}
+		_, err := fmt.Fprintf(w, "%s %s (%s)\n", prefix, ev.Summary, rel)
+		return err
+	}
+	label := "next"
+	if active {
+		label = "now"
+	}
+	_, err := fmt.Fprintf(
+		w,
+		"%s: %s (%s, %s)\n",
+		label,
+		ev.Summary,
+		formatEventTime(*ev, loc),
+		rel,
+	)
+	return err
+}
+
+func nextMinutes(ev model.Event, active bool, now time.Time) int {
+	var d time.Duration
+	if active {
+		d = ev.End.Sub(now)
+	} else {
+		d = ev.Start.Sub(now)
+	}
+	mins := int(d.Round(time.Minute) / time.Minute)
+	if mins < 1 {
+		return 1
+	}
+	return mins
+}
+
+func formatRelMinutes(mins int, active bool) string {
+	var span string
+	if mins >= 60 {
+		h := mins / 60
+		m := mins % 60
+		if m == 0 {
+			span = fmt.Sprintf("%dh", h)
+		} else {
+			span = fmt.Sprintf("%dh%dm", h, m)
+		}
+	} else {
+		span = fmt.Sprintf("%dm", mins)
+	}
+	if active {
+		return span + " left"
+	}
+	return "in " + span
 }

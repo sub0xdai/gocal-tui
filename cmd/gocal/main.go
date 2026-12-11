@@ -32,6 +32,13 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	root.Flags().StringVar(&themeFlag, "theme", "", "TUI theme ID (overrides config and GOCAL_THEME)")
-	root.AddCommand(newAuthCmd(), newAgendaCmd(), newQuickCmd(), newSyncCmd(), newListCmd())
+	root.AddCommand(
+		newAuthCmd(),
+		newAgendaCmd(),
+		newNextCmd(),
+		newQuickCmd(),
+		newSyncCmd(),
+		newListCmd(),
+	)
 	return root
 }

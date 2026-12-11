@@ -55,6 +55,8 @@ func TestLoadPathsAndOverrides(t *testing.T) {
 
 func TestSettingsLoadSaveAndEnvOverride(t *testing.T) {
 	t.Setenv("GOCAL_THEME", "")
+	t.Setenv("GOCAL_TASKS_FILE", "")
+	t.Setenv("GOCAL_EDITOR", "")
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "gocal-tui", "config.json")
 
@@ -66,24 +68,31 @@ func TestSettingsLoadSaveAndEnvOverride(t *testing.T) {
 		t.Fatalf("expected empty theme, got %q", s.Theme)
 	}
 
-	if err := SaveSettings(cfgPath, Settings{Theme: "gruvbox"}); err != nil {
+	want := Settings{
+		Theme:    "gruvbox",
+		TodoFile: "/tmp/todo.txt",
+		Editor:   "nvim",
+	}
+	if err := SaveSettings(cfgPath, want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
 	s, err = LoadSettings(cfgPath)
 	if err != nil {
 		t.Fatalf("LoadSettings saved: %v", err)
 	}
-	if s.Theme != "gruvbox" {
-		t.Fatalf("Theme = %q, want gruvbox", s.Theme)
+	if s != want {
+		t.Fatalf("Settings = %+v, want %+v", s, want)
 	}
 
 	t.Setenv("GOCAL_THEME", "nord")
+	t.Setenv("GOCAL_TASKS_FILE", "/tmp/other.txt")
+	t.Setenv("GOCAL_EDITOR", "hx")
 	s, err = LoadSettings(cfgPath)
 	if err != nil {
 		t.Fatalf("LoadSettings env: %v", err)
 	}
-	if s.Theme != "nord" {
-		t.Fatalf("Theme = %q, want nord", s.Theme)
+	if s.Theme != "nord" || s.TodoFile != "/tmp/other.txt" || s.Editor != "hx" {
+		t.Fatalf("env overrides = %+v", s)
 	}
 
 	t.Setenv("GOCAL_THEME", "")

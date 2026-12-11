@@ -7,8 +7,9 @@ Dependencies point one way only. No package imports a package above it in this l
 | Package | Owns | Imports |
 |---|---|---|
 | `internal/config` | XDG paths, `config.json` settings, and env overrides | stdlib |
-| `internal/model` | `Calendar`, `Event`, `EventQuery`, `EventPage`, `SyncState` | stdlib |
+| `internal/model` | `Calendar`, `Event`, `Task`, `EventQuery`, `EventPage`, `SyncState` | stdlib |
 | `internal/nlp` | Local offline natural-language event parser | `model` |
+| `internal/todotxt` | Native `todo.txt` reader/writer (atomic writes) | `model` |
 | `internal/store` | SQLite schema, migrations, and queries | `model` |
 | `internal/auth` | OAuth2 loopback flow and token file | `config` |
 | `internal/gcal` | Google Calendar v3 calls, API to `model` conversion | `model` |
@@ -18,7 +19,7 @@ Dependencies point one way only. No package imports a package above it in this l
 
 Interfaces are declared by the consumer, not the producer.
 `sync.Cache` and `sync.Source` describe what the engine needs.
-`tui.Cache` and `tui.Syncer` describe what the UI needs.
+`tui.Cache`, `tui.Syncer`, `tui.Writer`, and `tui.TaskSource` describe what the UI needs.
 `sync` therefore imports neither `store` nor `gcal`, and the engine is testable with two fakes.
 
 ## Types cross boundaries once

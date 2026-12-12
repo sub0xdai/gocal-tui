@@ -23,7 +23,7 @@ func newRootCmd() *cobra.Command {
 	var themeFlag string
 	root := &cobra.Command{
 		Use:           "gocal",
-		Short:         "local-first terminal calendar for Google Calendar",
+		Short:         "local terminal calendar for linux",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,

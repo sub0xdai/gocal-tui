@@ -9,8 +9,8 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/model"
 )
 
-type taskRailState struct {
-	tasks   []model.Task
+type backlogRailState struct {
+	items   []model.Event
 	cursor  int
 	show    bool
 	focused bool
@@ -20,7 +20,7 @@ func renderAgendaView(
 	events []model.Event,
 	cursor int,
 	anchor, now time.Time,
-	rail taskRailState,
+	rail backlogRailState,
 	st styles,
 	width, height int,
 ) string {
@@ -32,7 +32,12 @@ func renderAgendaView(
 	}
 
 	var selected *model.Event
-	if cursor >= 0 && cursor < len(events) {
+	if rail.show && rail.focused {
+		if rail.cursor >= 0 && rail.cursor < len(rail.items) {
+			ev := rail.items[rail.cursor]
+			selected = &ev
+		}
+	} else if cursor >= 0 && cursor < len(events) {
 		ev := events[cursor]
 		selected = &ev
 	}
@@ -47,12 +52,12 @@ func renderAgendaView(
 		)
 		if rail.show && height >= 10 {
 			detailH := height * 52 / 100
-			tasksH := height - detailH
+			backlogH := height - detailH
 			detailBox := renderEventDetailPane(selected, st, rightW, detailH)
-			tasksBox := renderTasksPane(
-				rail.tasks, rail.cursor, rail.focused, now, st, rightW, tasksH,
+			backlogBox := renderBacklogPane(
+				rail.items, rail.cursor, rail.focused, st, rightW, backlogH,
 			)
-			rightCol := lipgloss.JoinVertical(lipgloss.Left, detailBox, tasksBox)
+			rightCol := lipgloss.JoinVertical(lipgloss.Left, detailBox, backlogBox)
 			return lipgloss.JoinHorizontal(lipgloss.Top, listBox, rightCol)
 		}
 		detailBox := renderEventDetailPane(selected, st, rightW, height)
@@ -66,17 +71,17 @@ func renderAgendaView(
 			events, cursor, anchor, now, listFocused, st, width, listH,
 		)
 		if rail.show {
-			tasksBox := renderTasksPane(
-				rail.tasks, rail.cursor, rail.focused, now, st, width, bottomH,
+			backlogBox := renderBacklogPane(
+				rail.items, rail.cursor, rail.focused, st, width, bottomH,
 			)
-			return lipgloss.JoinVertical(lipgloss.Left, listBox, tasksBox)
+			return lipgloss.JoinVertical(lipgloss.Left, listBox, backlogBox)
 		}
 		detailBox := renderEventDetailPane(selected, st, width, bottomH)
 		return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
 	}
 
 	if rail.show && rail.focused {
-		return renderTasksPane(rail.tasks, rail.cursor, true, now, st, width, height)
+		return renderBacklogPane(rail.items, rail.cursor, true, st, width, height)
 	}
 	return renderAgendaListPane(events, cursor, anchor, now, listFocused, st, width, height)
 }
@@ -178,6 +183,9 @@ func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles)
 
 	timeStr := formatShortTime(ev)
 	title := eventTitle(ev)
+	if ev.Done {
+		title = "[x] " + title
+	}
 	prioTag := ""
 	prioLen := 0
 	if lbl := ev.Priority.Label(); lbl != "" {
@@ -286,12 +294,16 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 		f := detailField("ORG ", ev.Organizer, innerW, st.detailLabel, st.detailValue)
 		lines = append(lines, f)
 	}
+	if ev.Done {
+		f := detailField("DONE", "completed", innerW, st.detailLabel, st.itemMuted)
+		lines = append(lines, f)
+	}
 	lines = append(lines, "", st.detailLabel.Render("NOTES"))
 	if strings.TrimSpace(ev.Description) != "" {
 		wrapped := wrapLines(ev.Description, innerW)
 		lines = append(lines, wrapped...)
 	} else {
-		lines = append(lines, st.itemMuted.Render("(no notes — press N to add)"))
+		lines = append(lines, st.itemMuted.Render("(no notes — press e to edit or E for nvim)"))
 	}
 
 	if len(lines) > innerH {
@@ -315,6 +327,9 @@ func findNextEventIndex(events []model.Event, now time.Time) int {
 }
 
 func formatShortTime(ev model.Event) string {
+	if ev.Kind == model.Unscheduled {
+		return "Backlog"
+	}
 	if ev.Kind == model.AllDay {
 		return "All day"
 	}
@@ -324,6 +339,9 @@ func formatShortTime(ev model.Event) string {
 }
 
 func formatDetailTime(ev model.Event) string {
+	if ev.Kind == model.Unscheduled {
+		return "Unscheduled (Backlog)"
+	}
 	s := ev.Start.In(time.Local)
 	if ev.Kind == model.AllDay {
 		return s.Format("Mon 02 Jan 2006") + "  All day"

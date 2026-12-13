@@ -16,9 +16,10 @@ var (
 )
 
 type Result struct {
-	Event        model.Event
-	DateExplicit bool
-	TimeExplicit bool
+	Event          model.Event
+	DateExplicit   bool
+	TimeExplicit   bool
+	AllDayExplicit bool
 }
 
 type token struct {
@@ -82,10 +83,24 @@ func ParseWithDefaultDate(
 		return Result{}, err
 	}
 	return Result{
-		Event:        ev,
-		DateExplicit: hasDate,
-		TimeExplicit: hasTime && !allDay,
+		Event:          ev,
+		DateExplicit:   hasDate,
+		TimeExplicit:   hasTime && !allDay,
+		AllDayExplicit: allDay,
 	}, nil
+}
+
+func ParseItem(raw string, now, defaultDay time.Time, loc *time.Location) (Result, error) {
+	res, err := ParseWithDefaultDate(raw, now, defaultDay, loc)
+	if err != nil {
+		return Result{}, err
+	}
+	if !res.DateExplicit && !res.TimeExplicit && !res.AllDayExplicit {
+		res.Event.Kind = model.Unscheduled
+		res.Event.Start = time.Time{}
+		res.Event.End = time.Time{}
+	}
+	return res, nil
 }
 
 func Format(ev model.Event, loc *time.Location) string {

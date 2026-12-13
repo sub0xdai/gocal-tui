@@ -73,14 +73,25 @@ function M.quick(bin, text, cb)
   end)
 end
 
-function M.todo_add(bin, text, cb)
-  M.run(bin, { "todo", "add", "--", text }, function(err, out)
-    cb(err, vim.trim(out or ""))
+function M.backlog_markdown(bin, cb)
+  M.run(bin, { "backlog", "--markdown" }, function(err, out)
+    if err then
+      cb(err, nil)
+      return
+    end
+    cb(nil, vim.split(vim.trim(out), "\n", { plain = true }))
   end)
 end
 
-function M.todo_path(bin, cb)
-  M.run(bin, { "todo", "path" }, function(err, out)
+function M.done(bin, id, calendar_id, cb)
+  local args = { "done" }
+  if calendar_id and calendar_id ~= "" then
+    args[#args + 1] = "--calendar"
+    args[#args + 1] = calendar_id
+  end
+  args[#args + 1] = "--"
+  args[#args + 1] = id
+  M.run(bin, args, function(err, out)
     cb(err, vim.trim(out or ""))
   end)
 end

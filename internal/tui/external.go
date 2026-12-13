@@ -40,16 +40,6 @@ func isNvimCommand(bin string) bool {
 	return base == "nvim" || base == "nvim.exe"
 }
 
-func supportsPlusLine(bin string) bool {
-	base := strings.ToLower(filepath.Base(strings.TrimSpace(bin)))
-	switch base {
-	case "nvim", "nvim.exe", "vim", "vi", "nano", "hx":
-		return true
-	default:
-		return false
-	}
-}
-
 func hostNvimServer(editor string) string {
 	if strings.TrimSpace(os.Getenv("GOCAL_NVIM_NEST")) == "1" {
 		return ""
@@ -122,40 +112,6 @@ func openEventInEditorCmd(
 	c := exec.Command(parts[0], args...)
 	return tea.ExecProcess(c, func(execErr error) tea.Msg {
 		return editorDoneMsg{prev: ev, path: path, cleanupDir: dir, err: execErr}
-	}), false, nil
-}
-
-func openFileAtLineCmd(
-	ctx context.Context,
-	path string,
-	line int,
-	editor string,
-) (tea.Cmd, bool, error) {
-	parts := strings.Fields(resolveEditor(editor))
-	if len(parts) == 0 || strings.TrimSpace(path) == "" {
-		return nil, false, ErrEmptyEdit
-	}
-	if server := hostNvimServer(editor); server != "" {
-		dir, err := os.MkdirTemp("", "gocal-todo-edit-*")
-		if err != nil {
-			return nil, false, fmt.Errorf("create sentinel dir: %w", err)
-		}
-		donePath := filepath.Join(dir, "done")
-		cmd := func() tea.Msg {
-			defer func() { _ = os.RemoveAll(dir) }()
-			editErr := remoteNvimEdit(ctx, parts[0], server, path, donePath, "todo", line)
-			return todoEditorDoneMsg{err: editErr}
-		}
-		return cmd, true, nil
-	}
-	args := append([]string(nil), parts[1:]...)
-	if line > 0 && supportsPlusLine(parts[0]) {
-		args = append(args, fmt.Sprintf("+%d", line))
-	}
-	args = append(args, path)
-	c := exec.Command(parts[0], args...)
-	return tea.ExecProcess(c, func(execErr error) tea.Msg {
-		return todoEditorDoneMsg{err: execErr}
 	}), false, nil
 }
 

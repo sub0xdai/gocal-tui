@@ -115,3 +115,37 @@ func TestDecodeDetectsMutationsAndRejectsInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeDecodeUnscheduledAndPromote(t *testing.T) {
+	loc := time.UTC
+	item := model.Event{
+		CalendarID: "primary",
+		ID:         "local-1",
+		Summary:    "Build a honeypot",
+		Kind:       model.Unscheduled,
+		Priority:   model.PriorityHigh,
+		Tags:       []string{"sec"},
+		Done:       false,
+	}
+	encoded := Encode(item, loc)
+	got, err := Decode(item, encoded, loc)
+	if err != nil {
+		t.Fatalf("Decode unscheduled: %v", err)
+	}
+	if !EqualEditable(item, got) || got.Kind != model.Unscheduled {
+		t.Fatalf("unscheduled mismatch: got=%+v", got)
+	}
+	promotedRaw := strings.Replace(
+		encoded,
+		"date:\nstart:\nend:",
+		"date: 2026-12-15\nstart: 14:00\nend: 15:00",
+		1,
+	)
+	promoted, err := Decode(item, promotedRaw, loc)
+	if err != nil {
+		t.Fatalf("Decode promoted: %v", err)
+	}
+	if promoted.Kind != model.Timed || promoted.Start.Day() != 15 || promoted.Start.Hour() != 14 {
+		t.Fatalf("expected promoted timed event, got %+v", promoted)
+	}
+}

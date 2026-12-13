@@ -144,24 +144,21 @@ function M.next_event()
   end)
 end
 
-function M.todo(text)
-  local trimmed = vim.trim(text or "")
-  if trimmed ~= "" then
-    cli.todo_add(M.config.bin, trimmed, function(err, out)
-      if err then
-        vim.notify("gocal: " .. err, vim.log.levels.ERROR)
-        return
-      end
-      vim.notify("todo added: " .. out, vim.log.levels.INFO)
-    end)
-    return
-  end
-  cli.todo_path(M.config.bin, function(err, path)
-    if err or path == "" then
-      vim.notify("gocal: " .. (err or "unable to resolve todo.txt"), vim.log.levels.ERROR)
+function M.insert_backlog()
+  local target_buf = vim.api.nvim_get_current_buf()
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  cli.backlog_markdown(M.config.bin, function(err, lines)
+    if err then
+      vim.notify("gocal: " .. err, vim.log.levels.ERROR)
       return
     end
-    vim.cmd((M.config.edit_cmd or "tabedit") .. " " .. vim.fn.fnameescape(path))
+    if not vim.api.nvim_buf_is_valid(target_buf) or not vim.bo[target_buf].modifiable then
+      vim.notify("gocal: target buffer is not modifiable", vim.log.levels.WARN)
+      return
+    end
+    local line_count = vim.api.nvim_buf_line_count(target_buf)
+    local insert_at = math.min(row, line_count)
+    vim.api.nvim_buf_set_lines(target_buf, insert_at, insert_at, false, lines)
   end)
 end
 

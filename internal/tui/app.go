@@ -23,7 +23,9 @@ type Cache interface {
 	Calendars(ctx context.Context) ([]model.Calendar, error)
 	UpsertCalendars(ctx context.Context, calendars []model.Calendar) error
 	Events(ctx context.Context, from, to time.Time) ([]model.Event, error)
+	UnscheduledEvents(ctx context.Context, includeDone bool) ([]model.Event, error)
 	UpsertEvents(ctx context.Context, events []model.Event) error
+	SetEventDone(ctx context.Context, calendarID, eventID string, done bool) error
 	DeleteEvent(ctx context.Context, calendarID, eventID string) error
 	EnqueueOp(ctx context.Context, op model.PendingOp) (int64, error)
 	PendingOpCount(ctx context.Context) (int, error)
@@ -40,18 +42,10 @@ type Writer interface {
 	Delete(ctx context.Context, calendarID, eventID string) error
 }
 
-type TaskSource interface {
-	Path() string
-	List(ctx context.Context) ([]model.Task, error)
-	Add(ctx context.Context, text string) (model.Task, error)
-	Done(ctx context.Context, line int) error
-}
-
 type Options struct {
 	Theme       string
 	SaveTheme   func(themeID string) error
-	Tasks       TaskSource
-	ShowTasks   bool
+	ShowBacklog bool
 	Editor      string
 	OpenURL     func(url string) error
 	InitialView string
@@ -90,25 +84,11 @@ type deleteDoneMsg struct {
 	err  error
 }
 
-type tasksLoadedMsg struct {
-	tasks []model.Task
-	err   error
-}
-
-type taskOpDoneMsg struct {
-	status string
-	err    error
-}
-
 type editorDoneMsg struct {
 	prev       model.Event
 	path       string
 	cleanupDir string
 	err        error
-}
-
-type todoEditorDoneMsg struct {
-	err error
 }
 
 type watchTickMsg struct{}
@@ -118,38 +98,37 @@ type openURLDoneMsg struct {
 }
 
 type App struct {
-	ctx          context.Context
-	cache        Cache
-	syncer       Syncer
-	writer       Writer
-	taskSrc      TaskSource
-	editor       string
-	openURL      func(string) error
-	now          func() time.Time
-	themeID      string
-	saveTheme    func(string) error
-	styles       styles
-	width        int
-	height       int
-	view         viewMode
-	anchor       time.Time
-	monthDrill   bool
-	pendingKey   string
-	showTasks    bool
-	focusTasks   bool
-	tasks        []model.Task
-	taskCursor   int
-	calendars    []model.Calendar
-	events       []model.Event
-	visible      []model.Event
-	cursor       int
-	filterActive bool
-	filterQuery  string
-	filterInput  textInput
-	modal        modalState
-	syncing      bool
-	lastSync     time.Time
-	pendingCount int
+	ctx            context.Context
+	cache          Cache
+	syncer         Syncer
+	writer         Writer
+	editor         string
+	openURL        func(string) error
+	now            func() time.Time
+	themeID        string
+	saveTheme      func(string) error
+	styles         styles
+	width          int
+	height         int
+	view           viewMode
+	anchor         time.Time
+	monthDrill     bool
+	pendingKey     string
+	showBacklog    bool
+	focusBacklog   bool
+	backlog        []model.Event
+	backlogCursor  int
+	calendars      []model.Calendar
+	events         []model.Event
+	visible        []model.Event
+	cursor         int
+	filterActive   bool
+	filterQuery    string
+	filterInput    textInput
+	modal          modalState
+	syncing        bool
+	lastSync       time.Time
+	pendingCount   int
 	statusMsg      string
 	errMsg         string
 	tempSeq        int
@@ -202,7 +181,6 @@ func newApp(
 		cache:       cache,
 		syncer:      syncer,
 		writer:      writer,
-		taskSrc:     opts.Tasks,
 		editor:      opts.Editor,
 		openURL:     openURL,
 		now:         now,
@@ -213,16 +191,16 @@ func newApp(
 		height:      30,
 		view:        initialView,
 		anchor:      anchor,
-		showTasks:   opts.Tasks != nil && opts.ShowTasks,
+		showBacklog: opts.ShowBacklog,
 		filterInput: fi,
 		watchPaths:  append([]string(nil), opts.WatchPaths...),
 		watchToken:  fileWatchFingerprint(opts.WatchPaths),
 	}
 	a.reloadFromCache()
-	a.jumpCursorToNext()
-	if a.showTasks {
-		a.reloadTasksSync()
+	if len(a.backlog) > 0 {
+		a.showBacklog = true
 	}
+	a.jumpCursorToNext()
 	return a
 }
 
@@ -275,14 +253,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handlePatchDone(m)
 	case deleteDoneMsg:
 		return a.handleDeleteDone(m)
-	case tasksLoadedMsg:
-		return a.handleTasksLoaded(m)
-	case taskOpDoneMsg:
-		return a.handleTaskOpDone(m)
 	case editorDoneMsg:
 		return a.handleEditorDone(m)
-	case todoEditorDoneMsg:
-		return a.handleTodoEditorDone(m)
 	case watchTickMsg:
 		return a.handleWatchTick()
 	case openURLDoneMsg:
@@ -346,11 +318,11 @@ func (a *App) renderMainView(height int) string {
 			a.visible, a.cursor, a.anchor, a.now(), a.monthDrill, a.styles, a.width, height,
 		)
 	default:
-		rail := taskRailState{
-			tasks:   a.tasks,
-			cursor:  a.taskCursor,
-			show:    a.showTasks,
-			focused: a.focusTasks,
+		rail := backlogRailState{
+			items:   a.backlog,
+			cursor:  a.backlogCursor,
+			show:    a.showBacklog,
+			focused: a.focusBacklog,
 		}
 		return renderAgendaView(
 			a.visible, a.cursor, a.anchor, a.now(), rail, a.styles, a.width, height,
@@ -404,8 +376,8 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.pendingKey = "g"
 		return a, nil
 	}
-	if a.view == viewAgenda && a.showTasks && a.focusTasks {
-		return a.handleTasksKey(key)
+	if a.view == viewAgenda && a.showBacklog && a.focusBacklog {
+		return a.handleBacklogKey(key)
 	}
 	switch key {
 	case "q":
@@ -417,12 +389,12 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "2":
 		a.view = viewWeek
 		a.monthDrill = false
-		a.focusTasks = false
+		a.focusBacklog = false
 		a.rebuildVisible()
 	case "3":
 		a.view = viewMonth
 		a.monthDrill = false
-		a.focusTasks = false
+		a.focusBacklog = false
 		a.rebuildVisible()
 	case "j", "down":
 		a.moveVertical(1)
@@ -440,7 +412,13 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if a.view == viewMonth && !a.monthDrill {
 			a.monthDrill = true
 			a.snapCursorToAnchor()
+			return a, nil
 		}
+		return a.openWriteModal("e")
+	case "E":
+		return a.openSelectedInEditor()
+	case "x":
+		return a.toggleSelectedDone()
 	case "G":
 		a.jumpCursorEdge(false)
 	case "t":
@@ -469,13 +447,11 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.modal = openThemeModal(a.themeID)
 	case "?":
 		a.modal = modalState{kind: modalHelp}
-	case "E":
-		return a.openSelectedInEditor()
 	case "s":
-		return a.toggleTasksRail()
+		return a.toggleBacklogRail()
 	case "tab":
-		return a.toggleTasksFocus()
-	case "a", "n", "e", "N", "d":
+		return a.toggleBacklogFocus()
+	case "a", "n", "e", "d":
 		return a.openWriteModal(key)
 	}
 	return a, nil
@@ -484,8 +460,8 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (a *App) handleGPrefixKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "g":
-		if a.view == viewAgenda && a.showTasks && a.focusTasks {
-			a.taskCursor = 0
+		if a.view == viewAgenda && a.showBacklog && a.focusBacklog {
+			a.backlogCursor = 0
 			return a, nil
 		}
 		a.jumpCursorEdge(true)
@@ -495,46 +471,50 @@ func (a *App) handleGPrefixKey(key string) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-func (a *App) handleTasksKey(key string) (tea.Model, tea.Cmd) {
+func (a *App) handleBacklogKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q":
 		return a, tea.Quit
 	case "1":
-		a.focusTasks = false
+		a.focusBacklog = false
 	case "2":
 		a.view = viewWeek
-		a.focusTasks = false
+		a.focusBacklog = false
 		a.rebuildVisible()
 	case "3":
 		a.view = viewMonth
-		a.focusTasks = false
+		a.focusBacklog = false
 		a.rebuildVisible()
 	case "j", "down":
-		if a.taskCursor+1 < len(a.tasks) {
-			a.taskCursor++
+		if a.backlogCursor+1 < len(a.backlog) {
+			a.backlogCursor++
 		}
 	case "k", "up":
-		if a.taskCursor > 0 {
-			a.taskCursor--
+		if a.backlogCursor > 0 {
+			a.backlogCursor--
 		}
 	case "G":
-		if len(a.tasks) > 0 {
-			a.taskCursor = len(a.tasks) - 1
+		if len(a.backlog) > 0 {
+			a.backlogCursor = len(a.backlog) - 1
 		}
-	case "x":
-		return a.completeSelectedTask()
-	case "b":
-		return a.timeBlockSelectedTask()
+	case "e", "enter":
+		return a.openWriteModal("e")
 	case "E":
-		return a.openTasksFileInEditor()
-	case "a":
-		a.modal = openCommandModalWithText("todo ", a.width)
+		return a.openSelectedInEditor()
+	case "x":
+		return a.toggleSelectedDone()
+	case "b":
+		return a.scheduleSelectedBacklog()
+	case "d":
+		return a.openWriteModal("d")
+	case "a", "n":
+		a.modal = openAddModal(a.width)
 	case ":":
 		a.modal = openCommandModal(a.width)
 	case "s":
-		return a.toggleTasksRail()
+		return a.toggleBacklogRail()
 	case "tab", "esc":
-		a.focusTasks = false
+		a.focusBacklog = false
 	case "r":
 		return a.triggerSync()
 	case "?":
@@ -674,15 +654,11 @@ func (a *App) openWriteModal(key string) (tea.Model, tea.Cmd) {
 	case "a", "n":
 		a.modal = openAddModal(a.width)
 	case "e":
-		if ev, ok := a.selectedEvent(); ok {
+		if ev, ok := a.selectedItem(); ok {
 			a.modal = openEditModal(ev, a.width)
 		}
-	case "N":
-		if ev, ok := a.selectedEvent(); ok {
-			a.modal = openNotesModal(ev, a.width)
-		}
 	case "d":
-		if ev, ok := a.selectedEvent(); ok {
+		if ev, ok := a.selectedItem(); ok {
 			a.modal = openDeleteModal(ev)
 		}
 	}
@@ -712,6 +688,10 @@ func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.modal = modalState{}
 		}
 		return a, nil
+	}
+	if a.modal.kind == modalEdit && key == "ctrl+e" {
+		a.modal = modalState{}
+		return a.openSelectedInEditor()
 	}
 	if key == "enter" {
 		return a.submitModal()
@@ -762,20 +742,13 @@ func (a *App) submitModal() (tea.Model, tea.Cmd) {
 	switch a.modal.kind {
 	case modalAdd:
 		text := strings.TrimSpace(a.modal.input.Value())
-		res, err := nlp.ParseWithDefaultDate(text, a.now(), a.anchor, time.Local)
-		if err != nil {
-			a.modal.errMsg = err.Error()
-			return a, nil
-		}
-		ev := res.Event
-		ev.CalendarID = a.primaryCalendarID()
-		return a.createEvent(ev)
-	case modalCommand:
-		return a.submitCommand()
+		return a.execNLPAdd(text)
 	case modalEdit:
 		return a.submitEdit()
-	case modalNotes:
-		return a.submitNotes()
+	case modalSchedule:
+		return a.submitSchedule()
+	case modalCommand:
+		return a.submitCommand()
 	}
 	return a, nil
 }
@@ -823,17 +796,12 @@ func (a *App) submitCommand() (tea.Model, tea.Cmd) {
 	case "help", "h":
 		a.modal = modalState{kind: modalHelp}
 		return a, nil
-	case "tasks":
+	case "backlog", "tasks":
 		a.modal = modalState{}
-		return a.toggleTasksRail()
-	case "todo":
-		return a.execTodoCommand(arg)
+		return a.toggleBacklogRail()
 	case "edit":
 		a.modal = modalState{}
 		return a.openSelectedInEditor()
-	case "edit-tasks", "tasks-edit":
-		a.modal = modalState{}
-		return a.openTasksFileInEditor()
 	case "open":
 		a.modal = modalState{}
 		return a.openSelectedLink()
@@ -869,7 +837,7 @@ func (a *App) execThemeCommand(arg string) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) execNLPAdd(text string) (tea.Model, tea.Cmd) {
-	res, err := nlp.ParseWithDefaultDate(text, a.now(), a.anchor, time.Local)
+	res, err := nlp.ParseItem(text, a.now(), a.anchor, time.Local)
 	if err != nil {
 		a.modal.errMsg = err.Error()
 		return a, nil
@@ -881,7 +849,7 @@ func (a *App) execNLPAdd(text string) (tea.Model, tea.Cmd) {
 
 func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 	a.tempSeq++
-	tempID := fmt.Sprintf("local-%d", a.tempSeq)
+	tempID := fmt.Sprintf("local-%d-%d", a.now().UnixNano(), a.tempSeq)
 	ev.ID = tempID
 	a.modal = modalState{}
 
@@ -894,6 +862,12 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 			a.errMsg = err.Error()
 			return a, nil
 		}
+		if ev.Kind == model.Unscheduled {
+			a.showBacklog = true
+			a.reloadFromCache()
+			a.statusMsg = "added to backlog"
+			return a, nil
+		}
 		if a.writer == nil {
 			if err := a.enqueueLocalOp(model.OpCreate, ev); err != nil {
 				a.errMsg = err.Error()
@@ -904,7 +878,7 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
-	if a.writer == nil {
+	if ev.Kind == model.Unscheduled || a.writer == nil {
 		return a, nil
 	}
 	a.statusMsg = "saving..."
@@ -914,7 +888,7 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 func (a *App) submitEdit() (tea.Model, tea.Cmd) {
 	prev := a.modal.target
 	text := strings.TrimSpace(a.modal.input.Value())
-	res, err := nlp.Parse(text, a.now(), time.Local)
+	res, err := nlp.ParseItem(text, a.now(), a.anchor, time.Local)
 	if err != nil {
 		a.modal.errMsg = err.Error()
 		return a, nil
@@ -928,40 +902,92 @@ func (a *App) submitEdit() (tea.Model, tea.Cmd) {
 	updated.Description = res.Event.Description
 	updated.Priority = res.Event.Priority
 	updated.Tags = res.Event.Tags
-	updated.Status = model.Confirmed
 	a.modal = modalState{}
-
 	return a.applyEventUpdate(prev, updated)
 }
 
-func (a *App) submitNotes() (tea.Model, tea.Cmd) {
+func (a *App) submitSchedule() (tea.Model, tea.Cmd) {
 	prev := a.modal.target
+	raw := strings.TrimSpace(a.modal.input.Value())
+	res, err := nlp.ParseItem(eventTitle(prev)+" "+raw, a.now(), a.anchor, time.Local)
+	if err != nil {
+		a.modal.errMsg = err.Error()
+		return a, nil
+	}
+	if res.Event.Kind == model.Unscheduled {
+		a.modal.errMsg = "enter a date or time (e.g. tomorrow 14:00)"
+		return a, nil
+	}
 	updated := prev
-	updated.Description = strings.TrimSpace(a.modal.input.Value())
+	updated.Kind = res.Event.Kind
+	updated.Start = res.Event.Start
+	updated.End = res.Event.End
 	a.modal = modalState{}
+	a.focusBacklog = false
 	return a.applyEventUpdate(prev, updated)
 }
 
 func (a *App) applyEventUpdate(prev, updated model.Event) (tea.Model, tea.Cmd) {
-
 	if a.cache != nil {
 		if err := a.cache.UpsertEvents(a.ctx, []model.Event{updated}); err != nil {
 			a.errMsg = err.Error()
 			return a, nil
 		}
-		if a.writer == nil {
-			if err := a.enqueueLocalOp(model.OpUpdate, updated); err != nil {
+		if prev.Done != updated.Done {
+			if err := a.cache.SetEventDone(
+				a.ctx,
+				updated.CalendarID,
+				updated.ID,
+				updated.Done,
+			); err != nil {
 				a.errMsg = err.Error()
 				return a, nil
+			}
+		}
+	}
+	if prev.Kind == model.Unscheduled && updated.Kind == model.Unscheduled {
+		a.reloadFromCache()
+		return a, nil
+	}
+	if prev.Kind == model.Unscheduled && updated.Kind != model.Unscheduled {
+		if a.writer == nil {
+			if a.cache != nil {
+				if err := a.enqueueLocalOp(model.OpCreate, updated); err != nil {
+					a.errMsg = err.Error()
+					return a, nil
+				}
 			}
 			a.reloadFromCache()
 			return a, nil
 		}
 		a.reloadFromCache()
+		a.statusMsg = "scheduling..."
+		return a, a.insertCmd(updated.ID, updated)
+	}
+	if prev.Kind != model.Unscheduled && updated.Kind == model.Unscheduled {
+		a.showBacklog = true
+		if a.writer == nil || strings.HasPrefix(prev.ID, "local-") {
+			if a.cache != nil && !strings.HasPrefix(prev.ID, "local-") {
+				_ = a.enqueueLocalOp(model.OpDelete, prev)
+			}
+			a.reloadFromCache()
+			return a, nil
+		}
+		a.reloadFromCache()
+		a.statusMsg = "moving to backlog..."
+		return a, a.deleteCmd(prev)
 	}
 	if a.writer == nil {
+		if a.cache != nil {
+			if err := a.enqueueLocalOp(model.OpUpdate, updated); err != nil {
+				a.errMsg = err.Error()
+				return a, nil
+			}
+		}
+		a.reloadFromCache()
 		return a, nil
 	}
+	a.reloadFromCache()
 	a.statusMsg = "updating..."
 	return a, a.patchCmd(prev, updated)
 }
@@ -975,7 +1001,11 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 			a.errMsg = err.Error()
 			return a, nil
 		}
-		if a.writer == nil {
+		if prev.Kind == model.Unscheduled {
+			a.reloadFromCache()
+			return a, nil
+		}
+		if a.writer == nil || strings.HasPrefix(prev.ID, "local-") {
 			if err := a.enqueueLocalOp(model.OpDelete, prev); err != nil {
 				a.errMsg = err.Error()
 				return a, nil
@@ -985,7 +1015,7 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
-	if a.writer == nil {
+	if prev.Kind == model.Unscheduled || a.writer == nil {
 		return a, nil
 	}
 	a.statusMsg = "deleting..."
@@ -1018,9 +1048,6 @@ func (a *App) enqueueLocalOp(kind model.OpKind, ev model.Event) error {
 }
 
 func (a *App) triggerSync() (tea.Model, tea.Cmd) {
-	if a.showTasks && a.taskSrc != nil {
-		a.reloadTasksSync()
-	}
 	if a.syncer == nil {
 		a.reloadFromCache()
 		a.statusMsg = "local mode (connect Google with 'gocal auth')"
@@ -1031,93 +1058,53 @@ func (a *App) triggerSync() (tea.Model, tea.Cmd) {
 	return a, a.syncCmd()
 }
 
-func (a *App) toggleTasksRail() (tea.Model, tea.Cmd) {
-	if a.taskSrc == nil {
-		a.statusMsg = "no todo.txt configured"
-		return a, nil
-	}
+func (a *App) toggleBacklogRail() (tea.Model, tea.Cmd) {
 	a.view = viewAgenda
-	a.showTasks = !a.showTasks
-	if !a.showTasks {
-		a.focusTasks = false
-		return a, nil
+	a.showBacklog = !a.showBacklog
+	if !a.showBacklog {
+		a.focusBacklog = false
 	}
-	a.reloadTasksSync()
 	return a, nil
 }
 
-func (a *App) toggleTasksFocus() (tea.Model, tea.Cmd) {
-	if a.view != viewAgenda || a.taskSrc == nil {
+func (a *App) toggleBacklogFocus() (tea.Model, tea.Cmd) {
+	if a.view != viewAgenda {
 		return a, nil
 	}
-	if !a.showTasks {
-		a.showTasks = true
-		a.reloadTasksSync()
-		a.focusTasks = true
+	if !a.showBacklog {
+		a.showBacklog = true
+		a.focusBacklog = true
 		return a, nil
 	}
-	a.focusTasks = !a.focusTasks
+	a.focusBacklog = !a.focusBacklog
 	return a, nil
 }
 
-func (a *App) reloadTasksSync() {
-	if a.taskSrc == nil {
-		return
-	}
-	list, err := a.taskSrc.List(a.ctx)
-	if err != nil {
-		a.tasks = nil
-		a.taskCursor = 0
-		return
-	}
-	a.tasks = filterOpenTasks(list)
-	if a.taskCursor >= len(a.tasks) {
-		a.taskCursor = maxInt(len(a.tasks)-1, 0)
-	}
-}
-
-func (a *App) execTodoCommand(arg string) (tea.Model, tea.Cmd) {
-	if a.taskSrc == nil {
-		a.modal.errMsg = "no todo.txt configured"
+func (a *App) toggleSelectedDone() (tea.Model, tea.Cmd) {
+	ev, ok := a.selectedItem()
+	if !ok || a.cache == nil {
 		return a, nil
 	}
-	text := strings.TrimSpace(arg)
-	if text == "" {
-		a.modal.errMsg = "task text is required"
-		return a, nil
-	}
-	if _, err := a.taskSrc.Add(a.ctx, text); err != nil {
-		a.modal.errMsg = err.Error()
-		return a, nil
-	}
-	a.modal = modalState{}
-	a.showTasks = true
-	a.reloadTasksSync()
-	a.statusMsg = "task added"
-	return a, nil
-}
-
-func (a *App) completeSelectedTask() (tea.Model, tea.Cmd) {
-	if a.taskSrc == nil || a.taskCursor < 0 || a.taskCursor >= len(a.tasks) {
-		return a, nil
-	}
-	target := a.tasks[a.taskCursor]
-	if err := a.taskSrc.Done(a.ctx, target.Line); err != nil {
+	nextDone := !ev.Done
+	if err := a.cache.SetEventDone(a.ctx, ev.CalendarID, ev.ID, nextDone); err != nil {
 		a.errMsg = err.Error()
 		return a, nil
 	}
-	a.reloadTasksSync()
-	a.statusMsg = "done: " + truncateRunes(target.Text, 32)
+	a.reloadFromCache()
+	if nextDone {
+		a.statusMsg = "done: " + truncateRunes(eventTitle(ev), 32)
+	} else {
+		a.statusMsg = "reopened: " + truncateRunes(eventTitle(ev), 32)
+	}
 	return a, nil
 }
 
-func (a *App) timeBlockSelectedTask() (tea.Model, tea.Cmd) {
-	if a.taskCursor < 0 || a.taskCursor >= len(a.tasks) {
+func (a *App) scheduleSelectedBacklog() (tea.Model, tea.Cmd) {
+	if a.backlogCursor < 0 || a.backlogCursor >= len(a.backlog) {
 		return a, nil
 	}
-	seed := formatTimeBlockSeed(a.tasks[a.taskCursor], a.anchor)
-	a.focusTasks = false
-	a.modal = openAddModalWithText(seed, a.width)
+	ev := a.backlog[a.backlogCursor]
+	a.modal = openScheduleModal(ev, a.anchor, a.width)
 	return a, nil
 }
 
@@ -1126,7 +1113,7 @@ func (a *App) openSelectedInEditor() (tea.Model, tea.Cmd) {
 		a.statusMsg = "editor already open in host nvim"
 		return a, nil
 	}
-	ev, ok := a.selectedEvent()
+	ev, ok := a.selectedItem()
 	if !ok {
 		return a, nil
 	}
@@ -1138,31 +1125,6 @@ func (a *App) openSelectedInEditor() (tea.Model, tea.Cmd) {
 	if viaHost {
 		a.hostEditActive = true
 		a.statusMsg = "editing in host nvim..."
-	}
-	return a, cmd
-}
-
-func (a *App) openTasksFileInEditor() (tea.Model, tea.Cmd) {
-	if a.hostEditActive {
-		a.statusMsg = "editor already open in host nvim"
-		return a, nil
-	}
-	if a.taskSrc == nil || strings.TrimSpace(a.taskSrc.Path()) == "" {
-		a.statusMsg = "no todo.txt configured"
-		return a, nil
-	}
-	line := 0
-	if a.taskCursor >= 0 && a.taskCursor < len(a.tasks) {
-		line = a.tasks[a.taskCursor].Line
-	}
-	cmd, viaHost, err := openFileAtLineCmd(a.ctx, a.taskSrc.Path(), line, a.editor)
-	if err != nil {
-		a.errMsg = err.Error()
-		return a, nil
-	}
-	if viaHost {
-		a.hostEditActive = true
-		a.statusMsg = "editing todo.txt in host nvim..."
 	}
 	return a, cmd
 }
@@ -1189,22 +1151,10 @@ func (a *App) handleEditorDone(m editorDoneMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if eventdoc.EqualEditable(m.prev, updated) {
-		a.statusMsg = "event unchanged"
+		a.statusMsg = "unchanged"
 		return a, nil
 	}
 	return a.applyEventUpdate(m.prev, updated)
-}
-
-func (a *App) handleTodoEditorDone(m todoEditorDoneMsg) (tea.Model, tea.Cmd) {
-	a.hostEditActive = false
-	if m.err != nil {
-		a.errMsg = m.err.Error()
-		return a, nil
-	}
-	a.reloadTasksSync()
-	a.watchToken = fileWatchFingerprint(a.watchPaths)
-	a.statusMsg = "tasks reloaded"
-	return a, nil
 }
 
 func (a *App) handleWatchTick() (tea.Model, tea.Cmd) {
@@ -1215,21 +1165,18 @@ func (a *App) handleWatchTick() (tea.Model, tea.Cmd) {
 	if next != a.watchToken && !a.modal.active() {
 		a.watchToken = next
 		a.reloadFromCache()
-		if a.showTasks {
-			a.reloadTasksSync()
-		}
 	}
 	return a, watchTickCmd()
 }
 
 func (a *App) openSelectedLink() (tea.Model, tea.Cmd) {
-	ev, ok := a.selectedEvent()
+	ev, ok := a.selectedItem()
 	if !ok {
 		return a, nil
 	}
 	link, err := eventOpenURL(ev)
 	if err != nil {
-		a.statusMsg = "no link on selected event"
+		a.statusMsg = "no link on selected item"
 		return a, nil
 	}
 	opener := a.openURL
@@ -1237,28 +1184,6 @@ func (a *App) openSelectedLink() (tea.Model, tea.Cmd) {
 	return a, func() tea.Msg {
 		return openURLDoneMsg{err: opener(link)}
 	}
-}
-
-func (a *App) handleTasksLoaded(m tasksLoadedMsg) (tea.Model, tea.Cmd) {
-	if m.err != nil {
-		a.errMsg = m.err.Error()
-		return a, nil
-	}
-	a.tasks = filterOpenTasks(m.tasks)
-	if a.taskCursor >= len(a.tasks) {
-		a.taskCursor = maxInt(len(a.tasks)-1, 0)
-	}
-	return a, nil
-}
-
-func (a *App) handleTaskOpDone(m taskOpDoneMsg) (tea.Model, tea.Cmd) {
-	if m.err != nil {
-		a.errMsg = m.err.Error()
-		return a, nil
-	}
-	a.statusMsg = m.status
-	a.reloadTasksSync()
-	return a, nil
 }
 
 func (a *App) syncCmd() tea.Cmd {
@@ -1391,6 +1316,12 @@ func (a *App) reloadFromCache() {
 	}
 	sortEvents(evs)
 	a.events = evs
+	if backlog, bErr := a.cache.UnscheduledEvents(a.ctx, false); bErr == nil {
+		a.backlog = backlog
+		if a.backlogCursor >= len(a.backlog) {
+			a.backlogCursor = maxInt(len(a.backlog)-1, 0)
+		}
+	}
 	if count, err := a.cache.PendingOpCount(a.ctx); err == nil {
 		a.pendingCount = count
 	}
@@ -1470,6 +1401,16 @@ func (a *App) selectedEvent() (model.Event, bool) {
 	return a.visible[a.cursor], true
 }
 
+func (a *App) selectedItem() (model.Event, bool) {
+	if a.view == viewAgenda && a.showBacklog && a.focusBacklog {
+		if a.backlogCursor < 0 || a.backlogCursor >= len(a.backlog) {
+			return model.Event{}, false
+		}
+		return a.backlog[a.backlogCursor], true
+	}
+	return a.selectedEvent()
+}
+
 func (a *App) primaryCalendarID() string {
 	for _, c := range a.calendars {
 		if c.Primary {
@@ -1518,7 +1459,7 @@ func (a *App) renderHeader() string {
 
 func (a *App) modeLabel() string {
 	switch a.modal.kind {
-	case modalAdd, modalEdit, modalNotes:
+	case modalAdd, modalEdit, modalSchedule:
 		return "INSERT"
 	case modalCommand:
 		return "COMMAND"
@@ -1535,21 +1476,21 @@ func (a *App) modeLabel() string {
 	if a.view == viewMonth && a.monthDrill {
 		return "DAY"
 	}
-	if a.view == viewAgenda && a.showTasks && a.focusTasks {
-		return "TASKS"
+	if a.view == viewAgenda && a.showBacklog && a.focusBacklog {
+		return "BACKLOG"
 	}
 	return "NORMAL"
 }
 
 func (a *App) renderStatusBar() string {
 	badge := a.styles.modeBadge.Render(a.modeLabel())
-	hints := "hjkl move  gg/G/gx  E edit  s/Tab tasks  : cmd  a/e/N/d edit  ? help"
-	if a.view == viewAgenda && a.showTasks && a.focusTasks {
-		hints = "j/k move  x done  b block  E nvim  a add  Tab events  s hide  ? help"
+	hints := "hjkl move  a add  e edit  E nvim  x done  d del  s/Tab backlog  ? help"
+	if a.view == viewAgenda && a.showBacklog && a.focusBacklog {
+		hints = "j/k move  e edit  E nvim  b schedule  x done  d del  Tab cal  s hide"
 	} else if a.view == viewMonth && !a.monthDrill {
 		hints = "hjkl day  Enter events  [/] month  1/2/3 view  : cmd  a add  ? help"
 	} else if a.view == viewMonth && a.monthDrill {
-		hints = "j/k event  a/e/N/d edit  Esc back to month  : cmd  ? help"
+		hints = "j/k item  e edit  E nvim  a add  x done  d del  Esc month  ? help"
 	}
 	var right string
 	switch {

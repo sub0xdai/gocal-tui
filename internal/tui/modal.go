@@ -17,7 +17,7 @@ const (
 	modalNone modalKind = iota
 	modalAdd
 	modalEdit
-	modalNotes
+	modalSchedule
 	modalCommand
 	modalDelete
 	modalTheme
@@ -40,7 +40,7 @@ func (m modalState) active() bool {
 func (m modalState) isDocked() bool {
 	return m.kind == modalAdd ||
 		m.kind == modalEdit ||
-		m.kind == modalNotes ||
+		m.kind == modalSchedule ||
 		m.kind == modalCommand ||
 		m.kind == modalDelete
 }
@@ -71,13 +71,12 @@ func openEditModal(ev model.Event, width int) modalState {
 	}
 }
 
-func openNotesModal(ev model.Event, width int) modalState {
+func openScheduleModal(ev model.Event, anchor time.Time, width int) modalState {
 	w := maxInt(width-10, 24)
-	oneLine := strings.Join(strings.Fields(ev.Description), " ")
-	ti := newInput("Type notes for this event...", oneLine, w)
+	ti := newInput("tomorrow 14:00 or 2026-12-15 09:00-10:00", formatScheduleSeed(anchor), w)
 	ti.Focus()
 	return modalState{
-		kind:   modalNotes,
+		kind:   modalSchedule,
 		input:  ti,
 		target: ev,
 	}
@@ -115,7 +114,7 @@ func openThemeModal(currentID string) modalState {
 
 func (m *modalState) updateInput(msg tea.Msg) tea.Cmd {
 	if m.kind != modalAdd && m.kind != modalEdit &&
-		m.kind != modalNotes && m.kind != modalCommand {
+		m.kind != modalSchedule && m.kind != modalCommand {
 		return nil
 	}
 	var cmd tea.Cmd
@@ -130,9 +129,11 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 
 	switch m.kind {
 	case modalAdd, modalEdit:
-		title := "ADD EVENT"
+		title := "ADD ITEM"
+		footer := "[enter] save · [esc] cancel"
 		if m.kind == modalEdit {
-			title = "EDIT EVENT"
+			title = "EDIT ITEM"
+			footer = "[enter] save · [ctrl+e] open in nvim · [esc] cancel"
 		}
 		m.input.SetWidth(innerW - 2)
 		body := []string{
@@ -141,7 +142,16 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 			"",
 			renderComposerPreview(m, now, defaultDay, st, innerW),
 		}
-		return renderDockedBox(title, "[enter] save · [esc] cancel", body, st, boxW)
+		return renderDockedBox(title, footer, body, st, boxW)
+	case modalSchedule:
+		m.input.SetWidth(innerW - 2)
+		body := []string{
+			st.itemMuted.Render("Item: ") +
+				st.detailValue.Render(truncateRunes(eventTitle(m.target), innerW-6)),
+			m.input.View(st),
+			renderSchedulePreview(m, now, defaultDay, st, innerW),
+		}
+		return renderDockedBox("SCHEDULE ITEM", "[enter] schedule · [esc] cancel", body, st, boxW)
 	case modalCommand:
 		m.input.SetWidth(innerW - 2)
 		body := []string{
@@ -149,15 +159,6 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 			renderCommandPreview(m, now, defaultDay, st, innerW),
 		}
 		return renderDockedBox("COMMAND", "[enter] run · [esc] cancel", body, st, boxW)
-	case modalNotes:
-		m.input.SetWidth(innerW - 2)
-		body := []string{
-			st.itemMuted.Render("Event: ") +
-				st.detailValue.Render(truncateRunes(eventTitle(m.target), innerW-7)),
-			"",
-			m.input.View(st),
-		}
-		return renderDockedBox("NOTES", "[enter] save · [esc] cancel", body, st, boxW)
 	case modalDelete:
 		prompt := fmt.Sprintf(
 			"Delete %q (%s)?",
@@ -167,7 +168,7 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 		body := []string{
 			st.detailValue.Render(truncateRunes(prompt, innerW)),
 		}
-		return renderDockedBox("DELETE EVENT", "[y] confirm · [n/esc] cancel", body, st, boxW)
+		return renderDockedBox("DELETE ITEM", "[y] confirm · [n/esc] cancel", body, st, boxW)
 	}
 	return ""
 }
@@ -179,7 +180,7 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 	raw := strings.TrimSpace(m.input.Value())
 	if raw == "" {
 		return st.itemMuted.Render(
-			"commands: add | todo <task> | tasks | edit | edit-tasks | open | theme | sync | q",
+			"commands: add | backlog | edit | open | theme | sync | today | q",
 		)
 	}
 	cmd, arg := splitCommandInput(raw)
@@ -198,19 +199,12 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 		return st.hintDate.Render("→ switch to 3 MONTH view")
 	case "help", "h":
 		return st.hintDate.Render("→ open help guide")
-	case "tasks":
-		return st.hintDate.Render("→ toggle todo.txt tasks rail")
+	case "backlog", "tasks":
+		return st.hintDate.Render("→ toggle unscheduled backlog pane")
 	case "edit":
-		return st.hintDate.Render("→ edit selected event (YAML+Markdown) in $EDITOR")
-	case "edit-tasks", "tasks-edit":
-		return st.hintDate.Render("→ open todo.txt in $EDITOR at selected task")
+		return st.hintDate.Render("→ open selected item in $EDITOR (YAML+Markdown)")
 	case "open":
-		return st.hintDate.Render("→ open selected event meeting/calendar link")
-	case "todo":
-		if arg == "" {
-			return st.itemMuted.Render("format: todo (A) Ship feature +project @context due:2026-12-12")
-		}
-		return st.hintDate.Render("→ add task: " + truncateRunes(arg, maxInt(innerW-12, 8)))
+		return st.hintDate.Render("→ open selected item meeting/calendar link")
 	case "theme":
 		if arg == "" {
 			return st.hintDate.Render("→ open theme picker")
@@ -251,8 +245,27 @@ func renderComposerPreview(m modalState, now, defaultDay time.Time, st styles, i
 	return renderNLPPreviewLine(raw, now, defaultDay, st, innerW)
 }
 
+func renderSchedulePreview(m modalState, now, defaultDay time.Time, st styles, innerW int) string {
+	if m.errMsg != "" {
+		return st.modalError.Render(truncateRunes(m.errMsg, innerW))
+	}
+	raw := strings.TrimSpace(m.input.Value())
+	if raw == "" {
+		return st.itemMuted.Render("type a date/time: tomorrow 14:00 · fri 9-10am · 2026-12-20")
+	}
+	probe := eventTitle(m.target) + " " + raw
+	res, err := nlp.ParseItem(probe, now, defaultDay, time.Local)
+	if err != nil {
+		return st.modalError.Render(truncateRunes(err.Error(), innerW))
+	}
+	if res.Event.Kind == model.Unscheduled {
+		return st.itemMuted.Render("add a date or time to place on calendar")
+	}
+	return st.hintDate.Render("→ " + formatDetailTime(res.Event))
+}
+
 func renderNLPPreviewLine(raw string, now, defaultDay time.Time, st styles, innerW int) string {
-	res, err := nlp.ParseWithDefaultDate(raw, now, defaultDay, time.Local)
+	res, err := nlp.ParseItem(raw, now, defaultDay, time.Local)
 	if err != nil {
 		return st.modalError.Render(truncateRunes(err.Error(), innerW))
 	}
@@ -348,12 +361,11 @@ func renderHelpModal(st styles, width, height int) string {
 		row("1 / 2 / 3", "Switch Day, Week, Month  |  gg/G: first/last event"),
 		row(":  |  /", "Command line (:add, :todo, :edit, :open, :q)  |  Search"),
 		"",
-		st.detailLabel.Render("EVENTS, NOTES & TASKS"),
-		row("a  |  e", "Add event in plain English  |  Edit selected event"),
-		row("N  |  E", "Quick inline note  |  Edit full event / todo.txt in nvim"),
-		row("gx |  d", "Open meeting/event link  |  Delete event"),
-		row("s  |  Tab", "Toggle todo.txt rail  |  Switch Events/Tasks focus"),
-		row("x  |  b", "Mark task done  |  Time-block task onto calendar"),
+		st.detailLabel.Render("ITEMS & WORKFLOW"),
+		row("a  |  e", "Quick-add / inline plain-English edit (Ctrl+E -> nvim)"),
+		row("E  |  x", "Open full item in Neovim  |  Toggle done on any item"),
+		row("b  |  d", "Schedule backlog item  |  Delete item"),
+		row("s  |  Tab", "Toggle Backlog pane  |  Switch Calendar/Backlog focus"),
 		"",
 		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
 		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9-11am, for 45m"),

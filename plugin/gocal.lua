@@ -52,11 +52,11 @@ end, {
   desc = "Show current or next upcoming event",
 })
 
-vim.api.nvim_create_user_command("GocalTodo", function(opts)
-  gocal().todo(opts.args)
+vim.api.nvim_create_user_command("GocalBacklog", function()
+  gocal().insert_backlog()
 end, {
-  nargs = "*",
-  desc = "Add a todo.txt task or open todo.txt",
+  nargs = 0,
+  desc = "Insert unscheduled backlog checklist into current buffer",
 })
 
 vim.api.nvim_create_user_command("GocalPick", function(opts)

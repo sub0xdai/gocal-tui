@@ -62,8 +62,8 @@ local function build_cmd(cfg, opts)
     cmd[#cmd + 1] = "--date"
     cmd[#cmd + 1] = opts.date
   end
-  if opts.tasks then
-    cmd[#cmd + 1] = "--tasks"
+  if opts.backlog then
+    cmd[#cmd + 1] = "--backlog"
   end
   if cfg.theme and cfg.theme ~= "" then
     cmd[#cmd + 1] = "--theme"

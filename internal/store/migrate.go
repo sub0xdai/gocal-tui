@@ -6,6 +6,7 @@ var migrations = []string{
 	schemaV1,
 	schemaV2,
 	schemaV3,
+	schemaV4,
 }
 
 const schemaV1 = `
@@ -65,6 +66,54 @@ CREATE INDEX pending_ops_by_id ON pending_ops(id);
 const schemaV3 = `
 ALTER TABLE events ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE events ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+`
+
+const schemaV4 = `
+CREATE TABLE events_v4 (
+	calendar_id  TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+	id           TEXT NOT NULL,
+	summary      TEXT NOT NULL DEFAULT '',
+	description  TEXT NOT NULL DEFAULT '',
+	location     TEXT NOT NULL DEFAULT '',
+	kind         TEXT NOT NULL CHECK (kind IN ('timed', 'all-day', 'unscheduled')),
+	start_at     INTEGER NOT NULL DEFAULT 0,
+	end_at       INTEGER NOT NULL DEFAULT 0,
+	status       TEXT NOT NULL CHECK (status IN ('confirmed', 'tentative', 'cancelled')),
+	priority     INTEGER NOT NULL DEFAULT 0,
+	tags         TEXT NOT NULL DEFAULT '',
+	done         INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+	html_link    TEXT NOT NULL DEFAULT '',
+	meeting_link TEXT NOT NULL DEFAULT '',
+	organizer    TEXT NOT NULL DEFAULT '',
+	etag         TEXT NOT NULL DEFAULT '',
+	recurring_id TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (calendar_id, id)
+);
+
+INSERT INTO events_v4 (
+	calendar_id, id, summary, description, location,
+	kind, start_at, end_at, status,
+	priority, tags, done,
+	html_link, meeting_link, organizer, etag, recurring_id
+)
+SELECT
+	calendar_id, id, summary, description, location,
+	kind, start_at, end_at, status,
+	priority, tags, 0,
+	html_link, meeting_link, organizer, etag, recurring_id
+FROM events;
+
+DROP TABLE events;
+ALTER TABLE events_v4 RENAME TO events;
+
+CREATE INDEX events_by_start ON events(start_at);
+CREATE INDEX events_by_calendar_start ON events(calendar_id, start_at);
+CREATE INDEX events_by_kind_done ON events(kind, done);
+
+CREATE TABLE meta (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL DEFAULT ''
+);
 `
 
 func (s *Store) migrate() error {

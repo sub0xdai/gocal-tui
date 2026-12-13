@@ -314,18 +314,19 @@ func TestShowDeleteOpenAndTodoCLI(t *testing.T) {
 		t.Fatalf("unexpected delete output: %q", delOut)
 	}
 
-	if gotPath := strings.TrimSpace(run("todo", "path")); gotPath != todoPath {
-		t.Fatalf("todo path = %q, want %q", gotPath, todoPath)
+	addBacklog := run("quick", "Ship nvim plugin p1 #gocal")
+	if !strings.Contains(addBacklog, "added (backlog): Ship nvim plugin") {
+		t.Fatalf("unexpected backlog add output: %q", addBacklog)
 	}
-	run("todo", "add", "(A)", "Ship", "nvim", "plugin", "+gocal")
-	listJSON := run("todo", "list", "--json")
-	if !strings.Contains(listJSON, "Ship nvim plugin +gocal") {
-		t.Fatalf("unexpected todo list json:\n%s", listJSON)
+	backlogJSON := run("backlog", "--json")
+	var items []agendaJSONEvent
+	if err := json.Unmarshal([]byte(backlogJSON), &items); err != nil || len(items) != 1 {
+		t.Fatalf("backlog json len=%d err=%v raw=%s", len(items), err, backlogJSON)
 	}
-	run("todo", "done", "1")
-	afterDone := run("todo", "list")
-	if strings.TrimSpace(afterDone) != "" {
-		t.Fatalf("expected no open tasks after done, got %q", afterDone)
+	run("done", items[0].ID)
+	afterDone := run("backlog")
+	if !strings.Contains(afterDone, "no backlog items") {
+		t.Fatalf("expected no open backlog items after done, got %q", afterDone)
 	}
 
 	if err := validateViewFlag("week"); err != nil {

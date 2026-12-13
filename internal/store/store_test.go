@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -494,5 +496,51 @@ func TestEventPriorityAndTagsRoundTrip(t *testing.T) {
 	}
 	if _, err := cache.EventByID(ctx, "ev-pt"); !errors.Is(err, ErrAmbiguousEvent) {
 		t.Fatalf("expected ErrAmbiguousEvent, got %v", err)
+	}
+}
+
+func TestUnscheduledDoneAndLegacyTodoImport(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+	if err := cache.UpsertCalendars(ctx, []model.Calendar{
+		{ID: "primary", Summary: "Primary", Primary: true, Selected: true},
+	}); err != nil {
+		t.Fatalf("upsert calendar: %v", err)
+	}
+
+	todoPath := filepath.Join(t.TempDir(), "todo.txt")
+	content := "(A) 2026-12-10 Ship unified items +gocal @dev\n" +
+		"x 2026-12-11 2026-12-10 Already done\n" +
+		"(C) Read book @study\n"
+	if err := os.WriteFile(todoPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write todo.txt: %v", err)
+	}
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	n, err := cache.ImportTodoFileOnce(ctx, todoPath, "primary", now)
+	if err != nil || n != 3 {
+		t.Fatalf("ImportTodoFileOnce = (%d, %v), want (3, nil)", n, err)
+	}
+	n2, err := cache.ImportTodoFileOnce(ctx, todoPath, "primary", now)
+	if err != nil || n2 != 0 {
+		t.Fatalf("second ImportTodoFileOnce = (%d, %v), want (0, nil)", n2, err)
+	}
+
+	open, err := cache.UnscheduledEvents(ctx, false)
+	if err != nil || len(open) != 2 {
+		t.Fatalf("open unscheduled = %d err=%v, want 2", len(open), err)
+	}
+	if open[0].Summary != "Ship unified items" || open[0].Priority != model.PriorityHigh {
+		t.Fatalf("unexpected first item: %+v", open[0])
+	}
+	if err := cache.SetEventDone(ctx, "primary", open[0].ID, true); err != nil {
+		t.Fatalf("SetEventDone: %v", err)
+	}
+	openAfter, err := cache.UnscheduledEvents(ctx, false)
+	if err != nil || len(openAfter) != 1 {
+		t.Fatalf("open after done = %d err=%v, want 1", len(openAfter), err)
+	}
+	all, err := cache.UnscheduledEvents(ctx, true)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all unscheduled = %d err=%v, want 3", len(all), err)
 	}
 }

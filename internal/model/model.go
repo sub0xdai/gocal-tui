@@ -10,8 +10,9 @@ var ErrSyncTokenExpired = errors.New("sync token expired")
 type Kind string
 
 const (
-	Timed  Kind = "timed"
-	AllDay Kind = "all-day"
+	Timed       Kind = "timed"
+	AllDay      Kind = "all-day"
+	Unscheduled Kind = "unscheduled"
 )
 
 type Status string
@@ -66,6 +67,7 @@ type Event struct {
 	Status      Status
 	Priority    Priority
 	Tags        []string
+	Done        bool
 	HTMLLink    string
 	MeetingLink string
 	Organizer   string
@@ -110,15 +112,4 @@ type PendingOp struct {
 	EventID    string
 	Event      Event
 	CreatedAt  time.Time
-}
-
-type Task struct {
-	Line     int
-	Raw      string
-	Text     string
-	Done     bool
-	Priority string
-	Due      string
-	Projects []string
-	Contexts []string
 }

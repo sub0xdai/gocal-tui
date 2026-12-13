@@ -19,17 +19,16 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
-	"github.com/sub0xdai/gocal-tui/internal/todotxt"
 	"github.com/sub0xdai/gocal-tui/internal/tui"
 )
 
 const staleThreshold = 15 * time.Minute
 
 type tuiLaunchOpts struct {
-	theme string
-	view  string
-	date  string
-	tasks bool
+	theme   string
+	view    string
+	date    string
+	backlog bool
 }
 
 func validateViewFlag(raw string) error {
@@ -71,8 +70,6 @@ func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
 	}
 	settings, _ := config.LoadSettings(paths.ConfigPath)
 	themeID := resolveTheme(paths.ConfigPath, launch.theme)
-	todoPath := todotxt.ResolvePath(settings.TodoFile, paths.DataDir)
-	todoStore := todotxt.New(todoPath)
 	opts := tui.Options{
 		Theme: themeID,
 		SaveTheme: func(id string) error {
@@ -83,12 +80,11 @@ func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
 			cur.Theme = id
 			return config.SaveSettings(paths.ConfigPath, cur)
 		},
-		Tasks:       todoStore,
-		ShowTasks:   launch.tasks || todoStore.Exists(),
+		ShowBacklog: launch.backlog,
 		Editor:      settings.Editor,
 		InitialView: launch.view,
 		InitialDate: initialDate,
-		WatchPaths:  []string{paths.CachePath, paths.CachePath + "-wal", todoPath},
+		WatchPaths:  []string{paths.CachePath, paths.CachePath + "-wal"},
 	}
 	return tui.Run(ctx, cache, syncer, writer, opts)
 }
@@ -246,11 +242,11 @@ func newQuickCmd() *cobra.Command {
 	var calendarID string
 	cmd := &cobra.Command{
 		Use:   "quick <text>",
-		Short: "create an event from natural language",
+		Short: "create a scheduled or backlog item from plain English",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := time.Now()
-			parsed, err := nlp.Parse(args[0], now, time.Local)
+			parsed, err := nlp.ParseItem(args[0], now, now, time.Local)
 			if err != nil {
 				return err
 			}
@@ -264,6 +260,14 @@ func newQuickCmd() *cobra.Command {
 			}
 			ev := parsed.Event
 			ev.CalendarID = calendarID
+			if ev.Kind == model.Unscheduled {
+				ev.ID = fmt.Sprintf("local-%d", now.UnixNano())
+				if err := cache.UpsertEvents(cmd.Context(), []model.Event{ev}); err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "added (backlog): %s\n", ev.Summary)
+				return err
+			}
 			return saveQuickEvent(cmd.Context(), cmd.OutOrStdout(), paths, cache, ev, now)
 		},
 	}
@@ -388,6 +392,12 @@ func openStore() (config.Paths, *store.Store, error) {
 	cache, err := store.Open(paths.CachePath)
 	if err != nil {
 		return config.Paths{}, nil, err
+	}
+	ctx := context.Background()
+	if err := ensureDefaultCalendar(ctx, cache); err == nil {
+		settings, _ := config.LoadSettings(paths.ConfigPath)
+		legacyPath := store.ResolveLegacyTodoPath(settings.TodoFile, paths.DataDir)
+		_, _ = cache.ImportTodoFileOnce(ctx, legacyPath, "primary", time.Now())
 	}
 	return paths, cache, nil
 }
@@ -608,9 +618,11 @@ type agendaJSONEvent struct {
 	ID          string   `json:"id"`
 	CalendarID  string   `json:"calendar_id"`
 	Summary     string   `json:"summary"`
-	Start       string   `json:"start"`
-	End         string   `json:"end"`
+	Kind        string   `json:"kind,omitempty"`
+	Start       string   `json:"start,omitempty"`
+	End         string   `json:"end,omitempty"`
 	AllDay      bool     `json:"all_day"`
+	Done        bool     `json:"done,omitempty"`
 	Location    string   `json:"location,omitempty"`
 	MeetingLink string   `json:"meeting_link,omitempty"`
 	HTMLLink    string   `json:"html_link,omitempty"`
@@ -620,13 +632,20 @@ type agendaJSONEvent struct {
 }
 
 func toAgendaJSONEvent(ev model.Event, loc *time.Location) agendaJSONEvent {
+	var startStr, endStr string
+	if ev.Kind != model.Unscheduled && !ev.Start.IsZero() {
+		startStr = ev.Start.In(loc).Format(time.RFC3339)
+		endStr = ev.End.In(loc).Format(time.RFC3339)
+	}
 	return agendaJSONEvent{
 		ID:          ev.ID,
 		CalendarID:  ev.CalendarID,
 		Summary:     ev.Summary,
-		Start:       ev.Start.In(loc).Format(time.RFC3339),
-		End:         ev.End.In(loc).Format(time.RFC3339),
+		Kind:        string(ev.Kind),
+		Start:       startStr,
+		End:         endStr,
 		AllDay:      ev.Kind == model.AllDay,
+		Done:        ev.Done,
 		Location:    ev.Location,
 		MeetingLink: ev.MeetingLink,
 		HTMLLink:    ev.HTMLLink,

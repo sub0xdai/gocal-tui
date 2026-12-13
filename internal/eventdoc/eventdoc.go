@@ -16,13 +16,19 @@ func Encode(ev model.Event, loc *time.Location) string {
 	if loc == nil {
 		loc = time.Local
 	}
-	start := ev.Start.In(loc)
-	end := ev.End.In(loc)
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "summary: %s\n", singleLine(ev.Summary))
-	fmt.Fprintf(&b, "date: %s\n", start.Format("2006-01-02"))
-	if ev.Kind == model.AllDay {
+	switch ev.Kind {
+	case model.Unscheduled:
+		b.WriteString("date:\n")
+		b.WriteString("start:\n")
+		b.WriteString("end:\n")
+		b.WriteString("all_day: false\n")
+	case model.AllDay:
+		start := ev.Start.In(loc)
+		end := ev.End.In(loc)
+		fmt.Fprintf(&b, "date: %s\n", start.Format("2006-01-02"))
 		b.WriteString("all_day: true\n")
 		endDay := end
 		if end.After(start) {
@@ -31,7 +37,10 @@ func Encode(ev model.Event, loc *time.Location) string {
 		if endDay.Format("2006-01-02") != start.Format("2006-01-02") {
 			fmt.Fprintf(&b, "end_date: %s\n", endDay.Format("2006-01-02"))
 		}
-	} else {
+	default:
+		start := ev.Start.In(loc)
+		end := ev.End.In(loc)
+		fmt.Fprintf(&b, "date: %s\n", start.Format("2006-01-02"))
 		fmt.Fprintf(&b, "start: %s\n", start.Format("15:04"))
 		fmt.Fprintf(&b, "end: %s\n", end.Format("15:04"))
 		if end.Format("2006-01-02") != start.Format("2006-01-02") {
@@ -39,6 +48,7 @@ func Encode(ev model.Event, loc *time.Location) string {
 		}
 		b.WriteString("all_day: false\n")
 	}
+	fmt.Fprintf(&b, "done: %t\n", ev.Done)
 	fmt.Fprintf(&b, "location: %s\n", singleLine(ev.Location))
 	fmt.Fprintf(&b, "priority: %s\n", ev.Priority.Label())
 	fmt.Fprintf(&b, "tags: %s\n", strings.Join(ev.Tags, ", "))
@@ -68,6 +78,10 @@ func Decode(prev model.Event, raw string, loc *time.Location) (model.Event, erro
 	if err != nil {
 		return model.Event{}, err
 	}
+	done, err := parseBoolField("done", fields["done"])
+	if err != nil {
+		return model.Event{}, err
+	}
 	prio, err := parsePriority(fields["priority"])
 	if err != nil {
 		return model.Event{}, err
@@ -77,6 +91,7 @@ func Decode(prev model.Event, raw string, loc *time.Location) (model.Event, erro
 	out.Kind = kind
 	out.Start = start
 	out.End = end
+	out.Done = done
 	out.Location = strings.TrimSpace(fields["location"])
 	out.Priority = prio
 	out.Tags = parseTags(fields["tags"])
@@ -89,6 +104,7 @@ func EqualEditable(a, b model.Event) bool {
 		a.Description == b.Description &&
 		a.Location == b.Location &&
 		a.Kind == b.Kind &&
+		a.Done == b.Done &&
 		a.Start.Equal(b.Start) &&
 		a.End.Equal(b.End) &&
 		a.Priority == b.Priority &&
@@ -136,25 +152,35 @@ func parseSchedule(
 	loc *time.Location,
 ) (model.Kind, time.Time, time.Time, error) {
 	dayStr := strings.TrimSpace(fields["date"])
+	startStr := strings.TrimSpace(fields["start"])
+	endStr := strings.TrimSpace(fields["end"])
+	allDay, err := parseBoolField("all_day", fields["all_day"])
+	if err != nil {
+		return "", time.Time{}, time.Time{}, err
+	}
+	if dayStr == "" {
+		if startStr != "" || endStr != "" || allDay {
+			return "", time.Time{}, time.Time{}, fmt.Errorf(
+				"%w: date is required when scheduled", ErrInvalidDoc,
+			)
+		}
+		return model.Unscheduled, time.Time{}, time.Time{}, nil
+	}
 	day, err := time.ParseInLocation("2006-01-02", dayStr, loc)
 	if err != nil {
 		return "", time.Time{}, time.Time{}, fmt.Errorf("%w: invalid date %q", ErrInvalidDoc, dayStr)
 	}
-	allDay, err := parseBool(fields["all_day"])
-	if err != nil {
-		return "", time.Time{}, time.Time{}, err
-	}
 	endDay := day
-	if endStr := strings.TrimSpace(fields["end_date"]); endStr != "" {
-		parsedEnd, err := time.ParseInLocation("2006-01-02", endStr, loc)
+	if endDateStr := strings.TrimSpace(fields["end_date"]); endDateStr != "" {
+		parsedEnd, err := time.ParseInLocation("2006-01-02", endDateStr, loc)
 		if err != nil {
 			return "", time.Time{}, time.Time{}, fmt.Errorf(
-				"%w: invalid end_date %q", ErrInvalidDoc, endStr,
+				"%w: invalid end_date %q", ErrInvalidDoc, endDateStr,
 			)
 		}
 		endDay = parsedEnd
 	}
-	if allDay {
+	if allDay || (startStr == "" && endStr == "") {
 		if endDay.Before(day) {
 			return "", time.Time{}, time.Time{}, fmt.Errorf(
 				"%w: end_date before date", ErrInvalidDoc,
@@ -162,11 +188,11 @@ func parseSchedule(
 		}
 		return model.AllDay, day, endDay.AddDate(0, 0, 1), nil
 	}
-	sh, sm, err := parseClock(fields["start"])
+	sh, sm, err := parseClock(startStr)
 	if err != nil {
 		return "", time.Time{}, time.Time{}, fmt.Errorf("%w: invalid start time", ErrInvalidDoc)
 	}
-	eh, em, err := parseClock(fields["end"])
+	eh, em, err := parseClock(endStr)
 	if err != nil {
 		return "", time.Time{}, time.Time{}, fmt.Errorf("%w: invalid end time", ErrInvalidDoc)
 	}
@@ -188,14 +214,14 @@ func parseClock(raw string) (int, int, error) {
 	return t.Hour(), t.Minute(), nil
 }
 
-func parseBool(raw string) (bool, error) {
+func parseBoolField(name, raw string) (bool, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "false", "no", "0":
 		return false, nil
 	case "true", "yes", "1":
 		return true, nil
 	default:
-		return false, fmt.Errorf("%w: invalid all_day %q", ErrInvalidDoc, raw)
+		return false, fmt.Errorf("%w: invalid %s %q", ErrInvalidDoc, name, raw)
 	}
 }
 

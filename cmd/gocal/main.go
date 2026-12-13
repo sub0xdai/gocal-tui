@@ -44,17 +44,23 @@ func newRootCmd() *cobra.Command {
 		"",
 		"initial anchor date (today, tomorrow, +Nd, YYYY-MM-DD)",
 	)
-	root.Flags().BoolVar(&launch.tasks, "tasks", false, "open with todo.txt tasks rail visible")
+	root.Flags().BoolVar(
+		&launch.backlog,
+		"backlog",
+		false,
+		"open with unscheduled backlog pane visible",
+	)
 	root.AddCommand(
 		newAuthCmd(),
 		newAgendaCmd(),
+		newBacklogCmd(),
 		newNextCmd(),
 		newQuickCmd(),
 		newShowCmd(),
 		newEditCmd(),
+		newDoneCmd(),
 		newDeleteCmd(),
 		newOpenCmd(),
-		newTodoCmd(),
 		newSyncCmd(),
 		newListCmd(),
 	)

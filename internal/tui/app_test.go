@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/sub0xdai/gocal-tui/internal/eventdoc"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
 )
@@ -1003,7 +1004,12 @@ func TestNvimCommandLine(t *testing.T) {
 }
 
 type fakeTasks struct {
+	path  string
 	items []model.Task
+}
+
+func (f *fakeTasks) Path() string {
+	return f.path
 }
 
 func (f *fakeTasks) List(ctx context.Context) ([]model.Task, error) {
@@ -1070,18 +1076,31 @@ func TestGXOpenLinkAndEditorNotes(t *testing.T) {
 		t.Fatalf("expected HTMLLink fallback, opened = %v", opened)
 	}
 
-	notePath := filepath.Join(t.TempDir(), "note.md")
-	if err := os.WriteFile(notePath, []byte("Line 1\nLine 2\n"), 0o600); err != nil {
-		t.Fatalf("write note: %v", err)
-	}
 	ev, _ := app.selectedEvent()
+	editedEv := ev
+	editedEv.Summary = "Design Review Updated"
+	editedEv.Description = "Line 1\nLine 2"
+	notePath := filepath.Join(t.TempDir(), "event.md")
+	doc := eventdoc.Encode(editedEv, time.Local)
+	if err := os.WriteFile(notePath, []byte(doc), 0o600); err != nil {
+		t.Fatalf("write event doc: %v", err)
+	}
 	app.Update(editorDoneMsg{prev: ev, path: notePath})
 	updated, _ := app.selectedEvent()
-	if updated.Description != "Line 1\nLine 2" {
-		t.Fatalf("Description = %q, want multiline note", updated.Description)
+	if updated.Summary != "Design Review Updated" || updated.Description != "Line 1\nLine 2" {
+		t.Fatalf("updated = %+v, want updated summary and multiline note", updated)
 	}
 	if _, err := os.Stat(notePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected temp note file removed, stat err = %v", err)
+	}
+
+	badPath := filepath.Join(t.TempDir(), "bad.md")
+	if err := os.WriteFile(badPath, []byte("missing frontmatter"), 0o600); err != nil {
+		t.Fatalf("write bad doc: %v", err)
+	}
+	app.Update(editorDoneMsg{prev: updated, path: badPath})
+	if app.errMsg == "" {
+		t.Fatal("expected error message for invalid frontmatter")
 	}
 }
 
@@ -1139,5 +1158,77 @@ func TestTasksRailToggleDoneBlockAndTodoCommand(t *testing.T) {
 	app.Update(keyPress("s"))
 	if app.showTasks || app.focusTasks {
 		t.Fatalf("expected s to hide task rail, show=%v focus=%v", app.showTasks, app.focusTasks)
+	}
+}
+
+func TestInitialViewDateHostNvimAndWatchReload(t *testing.T) {
+	now := time.Date(2026, 6, 10, 8, 30, 0, 0, time.Local)
+	cals, evs := sampleEvents(now)
+	cache := newFakeCache(cals, evs)
+	watchFile := filepath.Join(t.TempDir(), "cache.db")
+	if err := os.WriteFile(watchFile, []byte("v1"), 0o600); err != nil {
+		t.Fatalf("write watch file: %v", err)
+	}
+	targetDate := now.AddDate(0, 0, 2)
+	app := newApp(context.Background(), cache, nil, nil, func() time.Time { return now }, Options{
+		InitialView: "week",
+		InitialDate: targetDate,
+		WatchPaths:  []string{watchFile},
+	})
+	if app.view != viewWeek {
+		t.Fatalf("expected viewWeek, got %v", app.view)
+	}
+	if app.anchor.Format("2006-01-02") != targetDate.Format("2006-01-02") {
+		t.Fatalf("anchor = %s, want %s", app.anchor.Format("2006-01-02"), targetDate.Format("2006-01-02"))
+	}
+
+	extra := model.Event{
+		CalendarID: "primary",
+		ID:         "ev-new",
+		Summary:    "Added From CLI",
+		Kind:       model.Timed,
+		Start:      now.Add(4 * time.Hour),
+		End:        now.Add(5 * time.Hour),
+		Status:     model.Confirmed,
+	}
+	_ = cache.UpsertEvents(context.Background(), []model.Event{extra})
+	if err := os.WriteFile(watchFile, []byte("v2-mutated"), 0o600); err != nil {
+		t.Fatalf("mutate watch file: %v", err)
+	}
+	_, cmd := app.Update(watchTickMsg{})
+	if cmd == nil {
+		t.Fatal("expected watchTickMsg to schedule next tick")
+	}
+	found := false
+	for _, ev := range app.events {
+		if ev.ID == "ev-new" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected watchTickMsg to reload new event from cache")
+	}
+
+	t.Setenv("NVIM", "/tmp/nvim.test.sock")
+	t.Setenv("GOCAL_NVIM_NEST", "")
+	if got := hostNvimServer("nvim"); got != "/tmp/nvim.test.sock" {
+		t.Fatalf("hostNvimServer(nvim) = %q, want socket", got)
+	}
+	if got := hostNvimServer("nano"); got != "" {
+		t.Fatalf("hostNvimServer(nano) = %q, want empty", got)
+	}
+	t.Setenv("GOCAL_NVIM_NEST", "1")
+	if got := hostNvimServer("nvim"); got != "" {
+		t.Fatalf("expected GOCAL_NVIM_NEST=1 to disable host nvim, got %q", got)
+	}
+
+	err := waitForSentinel(
+		context.Background(),
+		filepath.Join(t.TempDir(), "missing.sock"),
+		filepath.Join(t.TempDir(), "done"),
+	)
+	if !errors.Is(err, ErrHostNvimClosed) {
+		t.Fatalf("expected ErrHostNvimClosed when server socket missing, got %v", err)
 	}
 }

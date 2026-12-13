@@ -472,4 +472,27 @@ func TestEventPriorityAndTagsRoundTrip(t *testing.T) {
 	if got.Priority != model.PriorityHigh || len(got.Tags) != 2 || got.Tags[0] != "work" {
 		t.Fatalf("unexpected priority/tags: %+v", got)
 	}
+	byID, err := cache.EventByID(ctx, "ev-pt")
+	if err != nil {
+		t.Fatalf("EventByID: %v", err)
+	}
+	if byID.ID != "ev-pt" || byID.CalendarID != "primary" {
+		t.Fatalf("unexpected EventByID result: %+v", byID)
+	}
+	if _, err := cache.EventByID(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if err := cache.UpsertCalendars(ctx, []model.Calendar{
+		{ID: "work", Summary: "Work", Selected: true},
+	}); err != nil {
+		t.Fatalf("upsert work calendar: %v", err)
+	}
+	dup := ev
+	dup.CalendarID = "work"
+	if err := cache.UpsertEvents(ctx, []model.Event{dup}); err != nil {
+		t.Fatalf("upsert dup event: %v", err)
+	}
+	if _, err := cache.EventByID(ctx, "ev-pt"); !errors.Is(err, ErrAmbiguousEvent) {
+		t.Fatalf("expected ErrAmbiguousEvent, got %v", err)
+	}
 }

@@ -82,18 +82,20 @@ func TestNoCommentsInGoCode(t *testing.T) {
 
 func TestDependencyDirection(t *testing.T) {
 	allowed := map[string]map[string]bool{
-		"internal/config":  {},
-		"internal/model":   {},
-		"internal/nlp":     {"internal/model": true},
-		"internal/store":   {"internal/model": true},
-		"internal/todotxt": {"internal/model": true},
-		"internal/auth":    {"internal/config": true},
-		"internal/gcal":    {"internal/model": true},
-		"internal/sync":    {"internal/model": true},
+		"internal/config":   {},
+		"internal/model":    {},
+		"internal/eventdoc": {"internal/model": true},
+		"internal/nlp":      {"internal/model": true},
+		"internal/store":    {"internal/model": true},
+		"internal/todotxt":  {"internal/model": true},
+		"internal/auth":     {"internal/config": true},
+		"internal/gcal":     {"internal/model": true},
+		"internal/sync":     {"internal/model": true},
 		"internal/tui": {
-			"internal/model": true,
-			"internal/nlp":   true,
-			"internal/sync":  true,
+			"internal/eventdoc": true,
+			"internal/model":    true,
+			"internal/nlp":      true,
+			"internal/sync":     true,
 		},
 		"internal/policy": {},
 	}
@@ -185,6 +187,7 @@ func checkNoExternalCalendarTypesInExports(
 func TestFalliblePackagesExportTypedErrors(t *testing.T) {
 	required := []string{
 		"internal/config",
+		"internal/eventdoc",
 		"internal/model",
 		"internal/nlp",
 		"internal/store",

@@ -179,7 +179,7 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 	raw := strings.TrimSpace(m.input.Value())
 	if raw == "" {
 		return st.itemMuted.Render(
-			"commands: add | todo <task> | tasks | edit | open | theme | sync | today | q",
+			"commands: add | todo <task> | tasks | edit | edit-tasks | open | theme | sync | q",
 		)
 	}
 	cmd, arg := splitCommandInput(raw)
@@ -201,7 +201,9 @@ func renderCommandPreview(m modalState, now, defaultDay time.Time, st styles, in
 	case "tasks":
 		return st.hintDate.Render("→ toggle todo.txt tasks rail")
 	case "edit":
-		return st.hintDate.Render("→ edit selected event notes in $EDITOR")
+		return st.hintDate.Render("→ edit selected event (YAML+Markdown) in $EDITOR")
+	case "edit-tasks", "tasks-edit":
+		return st.hintDate.Render("→ open todo.txt in $EDITOR at selected task")
 	case "open":
 		return st.hintDate.Render("→ open selected event meeting/calendar link")
 	case "todo":
@@ -348,7 +350,7 @@ func renderHelpModal(st styles, width, height int) string {
 		"",
 		st.detailLabel.Render("EVENTS, NOTES & TASKS"),
 		row("a  |  e", "Add event in plain English  |  Edit selected event"),
-		row("N  |  E", "Quick inline note  |  Edit full notes in $EDITOR"),
+		row("N  |  E", "Quick inline note  |  Edit full event / todo.txt in nvim"),
 		row("gx |  d", "Open meeting/event link  |  Delete event"),
 		row("s  |  Tab", "Toggle todo.txt rail  |  Switch Events/Tasks focus"),
 		row("x  |  b", "Mark task done  |  Time-block task onto calendar"),

@@ -8,7 +8,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var ErrNotFound = errors.New("store: not found")
+var (
+	ErrNotFound       = errors.New("store: not found")
+	ErrAmbiguousEvent = errors.New("store: multiple calendars match event id; pass --calendar")
+)
 
 type Store struct {
 	db *sql.DB

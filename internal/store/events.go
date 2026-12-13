@@ -36,6 +36,17 @@ FROM events
 WHERE calendar_id = ? AND id = ?
 `
 
+const selectEventByIDSQL = `
+SELECT
+	calendar_id, id, summary, description, location,
+	kind, start_at, end_at, status,
+	priority, tags,
+	html_link, meeting_link, organizer, etag, recurring_id
+FROM events
+WHERE id = ?
+LIMIT 2
+`
+
 const upsertEventSQL = `
 INSERT INTO events (
 	calendar_id, id, summary, description, location,
@@ -159,6 +170,33 @@ func (s *Store) Event(ctx context.Context, calendarID, eventID string) (model.Ev
 		return model.Event{}, fmt.Errorf("query event %s/%s: %w", calendarID, eventID, err)
 	}
 	return ev, nil
+}
+
+func (s *Store) EventByID(ctx context.Context, eventID string) (model.Event, error) {
+	rows, err := s.db.QueryContext(ctx, selectEventByIDSQL, eventID)
+	if err != nil {
+		return model.Event{}, fmt.Errorf("query event %s: %w", eventID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var found []model.Event
+	for rows.Next() {
+		ev, scanErr := scanEvent(rows)
+		if scanErr != nil {
+			return model.Event{}, fmt.Errorf("scan event %s: %w", eventID, scanErr)
+		}
+		found = append(found, ev)
+	}
+	if err := rows.Err(); err != nil {
+		return model.Event{}, fmt.Errorf("iterate event %s: %w", eventID, err)
+	}
+	if len(found) == 0 {
+		return model.Event{}, ErrNotFound
+	}
+	if len(found) > 1 {
+		return model.Event{}, ErrAmbiguousEvent
+	}
+	return found[0], nil
 }
 
 func (s *Store) UpsertEvents(ctx context.Context, events []model.Event) error {

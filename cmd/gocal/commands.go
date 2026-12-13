@@ -25,7 +25,26 @@ import (
 
 const staleThreshold = 15 * time.Minute
 
-func runTUI(ctx context.Context, themeFlag string) error {
+type tuiLaunchOpts struct {
+	theme string
+	view  string
+	date  string
+	tasks bool
+}
+
+func validateViewFlag(raw string) error {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "day", "d", "1", "week", "w", "2", "month", "m", "3":
+		return nil
+	default:
+		return fmt.Errorf("invalid --view %q (want day, week, or month)", raw)
+	}
+}
+
+func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
+	if err := validateViewFlag(launch.view); err != nil {
+		return err
+	}
 	paths, cache, err := openStore()
 	if err != nil {
 		return err
@@ -34,6 +53,16 @@ func runTUI(ctx context.Context, themeFlag string) error {
 	if err := ensureDefaultCalendar(ctx, cache); err != nil {
 		return err
 	}
+	var initialDate time.Time
+	if strings.TrimSpace(launch.date) != "" {
+		now := time.Now()
+		startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+		parsed, parseErr := parseTimeArg(launch.date, startOfToday, false)
+		if parseErr != nil {
+			return fmt.Errorf("invalid --date %q: %w", launch.date, parseErr)
+		}
+		initialDate = parsed
+	}
 	var syncer tui.Syncer
 	var writer tui.Writer
 	if client, err := newGCalClient(ctx, paths); err == nil {
@@ -41,7 +70,7 @@ func runTUI(ctx context.Context, themeFlag string) error {
 		writer = client
 	}
 	settings, _ := config.LoadSettings(paths.ConfigPath)
-	themeID := resolveTheme(paths.ConfigPath, themeFlag)
+	themeID := resolveTheme(paths.ConfigPath, launch.theme)
 	todoPath := todotxt.ResolvePath(settings.TodoFile, paths.DataDir)
 	todoStore := todotxt.New(todoPath)
 	opts := tui.Options{
@@ -54,9 +83,12 @@ func runTUI(ctx context.Context, themeFlag string) error {
 			cur.Theme = id
 			return config.SaveSettings(paths.ConfigPath, cur)
 		},
-		Tasks:     todoStore,
-		ShowTasks: todoStore.Exists(),
-		Editor:    settings.Editor,
+		Tasks:       todoStore,
+		ShowTasks:   launch.tasks || todoStore.Exists(),
+		Editor:      settings.Editor,
+		InitialView: launch.view,
+		InitialDate: initialDate,
+		WatchPaths:  []string{paths.CachePath, paths.CachePath + "-wal", todoPath},
 	}
 	return tui.Run(ctx, cache, syncer, writer, opts)
 }

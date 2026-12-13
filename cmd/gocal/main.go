@@ -20,7 +20,7 @@ func main() {
 }
 
 func newRootCmd() *cobra.Command {
-	var themeFlag string
+	var launch tuiLaunchOpts
 	root := &cobra.Command{
 		Use:           "gocal",
 		Short:         "local terminal calendar for linux",
@@ -28,15 +28,33 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runTUI(cmd.Context(), themeFlag)
+			return runTUI(cmd.Context(), launch)
 		},
 	}
-	root.Flags().StringVar(&themeFlag, "theme", "", "TUI theme ID (overrides config and GOCAL_THEME)")
+	root.Flags().StringVar(
+		&launch.theme,
+		"theme",
+		"",
+		"TUI theme ID (overrides config and GOCAL_THEME)",
+	)
+	root.Flags().StringVar(&launch.view, "view", "", "initial TUI view: day, week, or month")
+	root.Flags().StringVar(
+		&launch.date,
+		"date",
+		"",
+		"initial anchor date (today, tomorrow, +Nd, YYYY-MM-DD)",
+	)
+	root.Flags().BoolVar(&launch.tasks, "tasks", false, "open with todo.txt tasks rail visible")
 	root.AddCommand(
 		newAuthCmd(),
 		newAgendaCmd(),
 		newNextCmd(),
 		newQuickCmd(),
+		newShowCmd(),
+		newEditCmd(),
+		newDeleteCmd(),
+		newOpenCmd(),
+		newTodoCmd(),
 		newSyncCmd(),
 		newListCmd(),
 	)

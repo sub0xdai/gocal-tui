@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -271,5 +272,66 @@ func TestAgendaJSONMarkdownAndNextEvent(t *testing.T) {
 	}
 	if got := strings.TrimSpace(shortBuf.String()); got != "NOW Design Review (18m left)" {
 		t.Fatalf("short active = %q", got)
+	}
+}
+
+func TestShowDeleteOpenAndTodoCLI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	t.Setenv("GOCAL_CREDENTIALS_PATH", filepath.Join(tmp, "missing-creds.json"))
+	todoPath := filepath.Join(tmp, "todo.txt")
+	t.Setenv("GOCAL_TASKS_FILE", todoPath)
+
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		cmd := newRootCmd()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("gocal %v: %v (%s)", args, err, out.String())
+		}
+		return out.String()
+	}
+
+	run("quick", "Sync call today 15:00 for 30m @Zoom p1 #work")
+	rawJSON := run("agenda", "--offline", "--json")
+	var evs []agendaJSONEvent
+	if err := json.Unmarshal([]byte(rawJSON), &evs); err != nil || len(evs) != 1 {
+		t.Fatalf("agenda json len=%d err=%v raw=%s", len(evs), err, rawJSON)
+	}
+	id := evs[0].ID
+
+	md := run("show", id, "--markdown")
+	if !strings.Contains(md, "summary: Sync call") || !strings.Contains(md, "priority: P1") {
+		t.Fatalf("unexpected show --markdown:\n%s", md)
+	}
+
+	delOut := run("delete", id)
+	if !strings.Contains(delOut, "deleted (local): Sync call") {
+		t.Fatalf("unexpected delete output: %q", delOut)
+	}
+
+	if gotPath := strings.TrimSpace(run("todo", "path")); gotPath != todoPath {
+		t.Fatalf("todo path = %q, want %q", gotPath, todoPath)
+	}
+	run("todo", "add", "(A)", "Ship", "nvim", "plugin", "+gocal")
+	listJSON := run("todo", "list", "--json")
+	if !strings.Contains(listJSON, "Ship nvim plugin +gocal") {
+		t.Fatalf("unexpected todo list json:\n%s", listJSON)
+	}
+	run("todo", "done", "1")
+	afterDone := run("todo", "list")
+	if strings.TrimSpace(afterDone) != "" {
+		t.Fatalf("expected no open tasks after done, got %q", afterDone)
+	}
+
+	if err := validateViewFlag("week"); err != nil {
+		t.Fatalf("validateViewFlag(week): %v", err)
+	}
+	if err := validateViewFlag("bogus"); err == nil {
+		t.Fatal("expected error for invalid --view bogus")
 	}
 }

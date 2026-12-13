@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/sub0xdai/gocal-tui/internal/eventdoc"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/sync"
@@ -40,18 +41,22 @@ type Writer interface {
 }
 
 type TaskSource interface {
+	Path() string
 	List(ctx context.Context) ([]model.Task, error)
 	Add(ctx context.Context, text string) (model.Task, error)
 	Done(ctx context.Context, line int) error
 }
 
 type Options struct {
-	Theme     string
-	SaveTheme func(themeID string) error
-	Tasks     TaskSource
-	ShowTasks bool
-	Editor    string
-	OpenURL   func(url string) error
+	Theme       string
+	SaveTheme   func(themeID string) error
+	Tasks       TaskSource
+	ShowTasks   bool
+	Editor      string
+	OpenURL     func(url string) error
+	InitialView string
+	InitialDate time.Time
+	WatchPaths  []string
 }
 
 type viewMode int
@@ -96,10 +101,17 @@ type taskOpDoneMsg struct {
 }
 
 type editorDoneMsg struct {
-	prev model.Event
-	path string
-	err  error
+	prev       model.Event
+	path       string
+	cleanupDir string
+	err        error
 }
+
+type todoEditorDoneMsg struct {
+	err error
+}
+
+type watchTickMsg struct{}
 
 type openURLDoneMsg struct {
 	err error
@@ -138,9 +150,12 @@ type App struct {
 	syncing      bool
 	lastSync     time.Time
 	pendingCount int
-	statusMsg    string
-	errMsg       string
-	tempSeq      int
+	statusMsg      string
+	errMsg         string
+	tempSeq        int
+	watchPaths     []string
+	watchToken     string
+	hostEditActive bool
 }
 
 func Run(ctx context.Context, cache Cache, syncer Syncer, writer Writer, opts Options) error {
@@ -176,6 +191,12 @@ func newApp(
 		openURL = openURLDefault
 	}
 
+	initialView := parseViewMode(opts.InitialView)
+	anchor := now().In(time.Local)
+	if !opts.InitialDate.IsZero() {
+		anchor = opts.InitialDate.In(time.Local)
+	}
+
 	a := &App{
 		ctx:         ctx,
 		cache:       cache,
@@ -190,10 +211,12 @@ func newApp(
 		styles:      newStyles(th.palette),
 		width:       100,
 		height:      30,
-		view:        viewAgenda,
-		anchor:      now().In(time.Local),
+		view:        initialView,
+		anchor:      anchor,
 		showTasks:   opts.Tasks != nil && opts.ShowTasks,
 		filterInput: fi,
+		watchPaths:  append([]string(nil), opts.WatchPaths...),
+		watchToken:  fileWatchFingerprint(opts.WatchPaths),
 	}
 	a.reloadFromCache()
 	a.jumpCursorToNext()
@@ -203,12 +226,39 @@ func newApp(
 	return a
 }
 
+func parseViewMode(raw string) viewMode {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "week", "w", "2":
+		return viewWeek
+	case "month", "m", "3":
+		return viewMonth
+	default:
+		return viewAgenda
+	}
+}
+
 func (a *App) Init() tea.Cmd {
-	if a.syncer == nil {
+	var cmds []tea.Cmd
+	if a.syncer != nil {
+		a.syncing = true
+		cmds = append(cmds, a.syncCmd())
+	}
+	if len(a.watchPaths) > 0 {
+		cmds = append(cmds, watchTickCmd())
+	}
+	if len(cmds) == 0 {
 		return nil
 	}
-	a.syncing = true
-	return a.syncCmd()
+	if len(cmds) == 1 {
+		return cmds[0]
+	}
+	return tea.Batch(cmds...)
+}
+
+func watchTickCmd() tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+		return watchTickMsg{}
+	})
 }
 
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -231,6 +281,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleTaskOpDone(m)
 	case editorDoneMsg:
 		return a.handleEditorDone(m)
+	case todoEditorDoneMsg:
+		return a.handleTodoEditorDone(m)
+	case watchTickMsg:
+		return a.handleWatchTick()
 	case openURLDoneMsg:
 		if m.err != nil {
 			a.errMsg = m.err.Error()
@@ -471,6 +525,8 @@ func (a *App) handleTasksKey(key string) (tea.Model, tea.Cmd) {
 		return a.completeSelectedTask()
 	case "b":
 		return a.timeBlockSelectedTask()
+	case "E":
+		return a.openTasksFileInEditor()
 	case "a":
 		a.modal = openCommandModalWithText("todo ", a.width)
 	case ":":
@@ -775,6 +831,9 @@ func (a *App) submitCommand() (tea.Model, tea.Cmd) {
 	case "edit":
 		a.modal = modalState{}
 		return a.openSelectedInEditor()
+	case "edit-tasks", "tasks-edit":
+		a.modal = modalState{}
+		return a.openTasksFileInEditor()
 	case "open":
 		a.modal = modalState{}
 		return a.openSelectedLink()
@@ -1063,20 +1122,56 @@ func (a *App) timeBlockSelectedTask() (tea.Model, tea.Cmd) {
 }
 
 func (a *App) openSelectedInEditor() (tea.Model, tea.Cmd) {
+	if a.hostEditActive {
+		a.statusMsg = "editor already open in host nvim"
+		return a, nil
+	}
 	ev, ok := a.selectedEvent()
 	if !ok {
 		return a, nil
 	}
-	cmd, err := openNotesInEditorCmd(ev, a.editor)
+	cmd, viaHost, err := openEventInEditorCmd(a.ctx, ev, a.editor)
 	if err != nil {
 		a.errMsg = err.Error()
 		return a, nil
+	}
+	if viaHost {
+		a.hostEditActive = true
+		a.statusMsg = "editing in host nvim..."
+	}
+	return a, cmd
+}
+
+func (a *App) openTasksFileInEditor() (tea.Model, tea.Cmd) {
+	if a.hostEditActive {
+		a.statusMsg = "editor already open in host nvim"
+		return a, nil
+	}
+	if a.taskSrc == nil || strings.TrimSpace(a.taskSrc.Path()) == "" {
+		a.statusMsg = "no todo.txt configured"
+		return a, nil
+	}
+	line := 0
+	if a.taskCursor >= 0 && a.taskCursor < len(a.tasks) {
+		line = a.tasks[a.taskCursor].Line
+	}
+	cmd, viaHost, err := openFileAtLineCmd(a.ctx, a.taskSrc.Path(), line, a.editor)
+	if err != nil {
+		a.errMsg = err.Error()
+		return a, nil
+	}
+	if viaHost {
+		a.hostEditActive = true
+		a.statusMsg = "editing todo.txt in host nvim..."
 	}
 	return a, cmd
 }
 
 func (a *App) handleEditorDone(m editorDoneMsg) (tea.Model, tea.Cmd) {
-	if m.path != "" {
+	a.hostEditActive = false
+	if m.cleanupDir != "" {
+		defer func() { _ = os.RemoveAll(m.cleanupDir) }()
+	} else if m.path != "" {
 		defer func() { _ = os.Remove(m.path) }()
 	}
 	if m.err != nil {
@@ -1088,14 +1183,43 @@ func (a *App) handleEditorDone(m editorDoneMsg) (tea.Model, tea.Cmd) {
 		a.errMsg = err.Error()
 		return a, nil
 	}
-	nextDesc := strings.TrimRight(string(raw), "\r\n")
-	if nextDesc == m.prev.Description {
-		a.statusMsg = "notes unchanged"
+	updated, err := eventdoc.Decode(m.prev, string(raw), time.Local)
+	if err != nil {
+		a.errMsg = err.Error()
 		return a, nil
 	}
-	updated := m.prev
-	updated.Description = nextDesc
+	if eventdoc.EqualEditable(m.prev, updated) {
+		a.statusMsg = "event unchanged"
+		return a, nil
+	}
 	return a.applyEventUpdate(m.prev, updated)
+}
+
+func (a *App) handleTodoEditorDone(m todoEditorDoneMsg) (tea.Model, tea.Cmd) {
+	a.hostEditActive = false
+	if m.err != nil {
+		a.errMsg = m.err.Error()
+		return a, nil
+	}
+	a.reloadTasksSync()
+	a.watchToken = fileWatchFingerprint(a.watchPaths)
+	a.statusMsg = "tasks reloaded"
+	return a, nil
+}
+
+func (a *App) handleWatchTick() (tea.Model, tea.Cmd) {
+	if len(a.watchPaths) == 0 {
+		return a, nil
+	}
+	next := fileWatchFingerprint(a.watchPaths)
+	if next != a.watchToken && !a.modal.active() {
+		a.watchToken = next
+		a.reloadFromCache()
+		if a.showTasks {
+			a.reloadTasksSync()
+		}
+	}
+	return a, watchTickCmd()
 }
 
 func (a *App) openSelectedLink() (tea.Model, tea.Cmd) {
@@ -1270,6 +1394,7 @@ func (a *App) reloadFromCache() {
 	if count, err := a.cache.PendingOpCount(a.ctx); err == nil {
 		a.pendingCount = count
 	}
+	a.watchToken = fileWatchFingerprint(a.watchPaths)
 	a.rebuildVisible()
 }
 
@@ -1418,9 +1543,9 @@ func (a *App) modeLabel() string {
 
 func (a *App) renderStatusBar() string {
 	badge := a.styles.modeBadge.Render(a.modeLabel())
-	hints := "hjkl move  gg/G/gx  E notes  s/Tab tasks  : cmd  a/e/N/d edit  ? help"
+	hints := "hjkl move  gg/G/gx  E edit  s/Tab tasks  : cmd  a/e/N/d edit  ? help"
 	if a.view == viewAgenda && a.showTasks && a.focusTasks {
-		hints = "j/k move  x done  b block  a add  Tab events  s hide  ? help"
+		hints = "j/k move  x done  b block  E nvim  a add  Tab events  s hide  ? help"
 	} else if a.view == viewMonth && !a.monthDrill {
 		hints = "hjkl day  Enter events  [/] month  1/2/3 view  : cmd  a add  ? help"
 	} else if a.view == viewMonth && a.monthDrill {

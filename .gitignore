@@ -4,3 +4,5 @@ bin/
 *.db-shm
 credentials.json
 token.json
+.pi/ 
+devlog.md

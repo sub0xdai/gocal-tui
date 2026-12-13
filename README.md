@@ -68,11 +68,13 @@ This uses OAuth2 loopback + PKCE (`S256`) with `prompt=select_account consent`, 
 ```sh
 # Launch the interactive TUI (default)
 gocal
+gocal --view week --date 2026-12-15
+gocal --view day --tasks
 
 # Run OAuth2 login
 gocal auth
 
-# Sync Google Calendar into the local SQLite cache
+# Sync Google Calendar into the local cache
 gocal sync
 gocal sync --full
 
@@ -92,9 +94,19 @@ gocal next
 gocal next --short
 gocal next --json
 
-# Quick-add an event using natural language
+# Quick-add, inspect, edit, open, or delete events
 gocal quick "Lunch with Alex tomorrow at 12:30 @Cafe p1 #work // bring slides"
 gocal quick "Dentist Friday 3pm" --calendar primary
+gocal show <event-id> --markdown
+gocal edit <event-id>
+gocal open <event-id> --print
+gocal delete <event-id>
+
+# Manage todo.txt tasks from the CLI
+gocal todo list --json
+gocal todo add "(A) Ship Neovim plugin +gocal"
+gocal todo done 1
+gocal todo path
 ```
 
 Supported date arguments for `agenda`: `today`, `tomorrow`, `+Nd` (e.g. `+14d`), `YYYY-MM-DD`, and `RFC3339`.
@@ -114,12 +126,12 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | `1` / `2` / `3` | Switch between Agenda, Week, and Month views |
 | `t` | Jump to today |
 | `/` | Filter visible events (supports `#tag` and `p1`/`p2`/`p3`) |
-| `:` | Command line (`:add`, `:todo <task>`, `:tasks`, `:edit`, `:open`, `:theme`, `:sync`, `:q`) |
+| `:` | Command line (`:add`, `:todo <task>`, `:tasks`, `:edit`, `:edit-tasks`, `:open`, `:theme`, `:sync`, `:q`) |
 | `a` / `n` | Add event in plain English (bottom-docked composer with live preview) |
 | `e` | Edit selected event inline in one line |
-| `N` / `E` | Inline note (`N`) or edit full multiline notes in `$EDITOR`/`nvim` (`E`) |
+| `N` / `E` | Inline note (`N`) or edit full event (YAML+Markdown) / `todo.txt` in `$EDITOR`/`nvim` (`E`) |
 | `s` / `Tab` | Toggle `todo.txt` task rail in `1 DAY` view / switch focus between Events and Tasks |
-| `x` / `b` | In Tasks pane: mark task done (`x`) or time-block onto calendar (`b`) |
+| `x` / `b` / `E` | In Tasks pane: mark task done (`x`), time-block (`b`), or open `todo.txt` at line (`E`) |
 | `d` | Delete selected event (`y` to confirm) |
 | `T` | Select color theme (`terminal`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
 | `r` | Force background sync |
@@ -127,6 +139,42 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | `q` / `Ctrl+c` | Quit |
 
 Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it. Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides`. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
+
+## Neovim Integration
+
+This repository is also a zero-dependency Neovim plugin (`lua/gocal/`, `plugin/gocal.lua`). Install with `lazy.nvim`:
+
+```lua
+{
+  "sub0xdai/gocal-tui",
+  opts = {
+    keymaps = true, -- <leader>cc toggle, <leader>cq quick, <leader>ca agenda, <leader>cp pick, <leader>cb block
+  },
+}
+```
+
+### Commands
+
+| Command | Action |
+|---|---|
+| `:Gocal [day\|week\|month] [date]` | Toggle floating `gocal` window (auto-detects `YYYY-MM-DD` from current buffer name) |
+| `:GocalSplit [day\|week\|month]` | Toggle `gocal` in a horizontal split |
+| `:GocalQuick [text]` | Quick-add an event in plain English |
+| `:GocalAgenda [start] [end]` | Insert Markdown agenda at cursor in the current buffer |
+| `:GocalNext` | Show current or next upcoming event |
+| `:GocalTodo [text]` | Append a task to `todo.txt`, or open `todo.txt` with no args |
+| `:GocalPick [start] [end]` | Pick an upcoming event via `vim.ui.select` (open, link, insert, delete) |
+| `:'<,'>GocalBlock` | Send current line or visual selection to `:GocalQuick` |
+
+### Host-Neovim Editing (`$NVIM`)
+
+When `gocal` runs inside a Neovim terminal (float or split), pressing `E` on an event or task detects `$NVIM` and opens the buffer directly in the host Neovim instance instead of spawning a nested `nvim`. When `gocal.nvim` is loaded, the floating `gocal` window hides during editing and re-opens automatically when you `:wq`. Set `GOCAL_NVIM_NEST=1` to force nested editing.
+
+### Statusline & Telescope
+
+- **lualine**: add `require("gocal").lualine()` to `sections.lualine_x`.
+- **Custom statusline**: call `require("gocal").statusline()`.
+- **Telescope**: `require("telescope").load_extension("gocal")` then `:Telescope gocal`.
 
 ## Files & Environment Variables
 
@@ -139,6 +187,7 @@ Adding (`a`) and editing (`e`) use a single-line natural-language composer docke
 | `GOCAL_THEME` | Override TUI theme ID (also `--theme` CLI flag) |
 | `GOCAL_TASKS_FILE` | Override path to `todo.txt` (also `TODO_FILE` / `TODO_DIR`) |
 | `GOCAL_EDITOR` | Override external notes editor (falls back to `$VISUAL`, `$EDITOR`, `nvim`) |
+| `GOCAL_NVIM_NEST` | Set to `1` to disable host-Neovim (`$NVIM`) remote buffer handoff |
 | `GOCAL_CREDENTIALS_PATH` | Override path to `credentials.json` |
 | `XDG_CONFIG_HOME` / `XDG_DATA_HOME` | Override XDG config and data base directories |
 

@@ -109,7 +109,7 @@ Supported date arguments for `agenda`: `today`, `tomorrow`, `+Nd` (e.g. `+14d`),
 
 ## Interactive TUI
 
-Launching `gocal` opens immediately from the local SQLite database and runs a non-blocking background sync. If you are offline or unauthenticated, you can still add (`a`), edit (`e`), add notes (`N`), and delete (`d`) events locally — changes are saved immediately to SQLite and queued in `pending_ops`, showing `<N> pending` in the status bar until the next sync flushes them to Google Calendar.
+Launching `gocal` opens immediately from the local SQLite database and runs a non-blocking background sync. Scheduled events and unscheduled Backlog tasks share one unified item model. If you are offline or unauthenticated, you can still add (`a`), edit (`e` / `E`), toggle done (`x`), schedule (`b`), and delete (`d`) items locally — scheduled changes are queued in `pending_ops`, showing `<N> pending` in the status bar until the next sync flushes them to Google Calendar.
 
 ### Keybindings
 
@@ -130,12 +130,12 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | `s` / `Tab` | Toggle Backlog pane in `1 DAY` view / switch focus between Calendar and Backlog |
 | `b` | In Backlog pane: schedule item onto the calendar in place |
 | `d` | Delete selected event (`y` to confirm) |
-| `T` | Select color theme (`terminal`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
+| `T` | Select color theme (`terminal`, `koda`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
 | `r` | Force background sync |
 | `?` | Open plain-English help guide |
 | `q` / `Ctrl+c` | Quit |
 
-Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it. Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides`. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
+Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it. Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides` (or omit the date/time to add to `BACKLOG`). Press `Ctrl+E` inside the edit composer — or `E` directly — to open the full YAML+Markdown document in Neovim. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
 
 ## Neovim Integration
 
@@ -145,6 +145,7 @@ This repository is also a zero-dependency Neovim plugin (`lua/gocal/`, `plugin/g
 {
   "sub0xdai/gocal-tui",
   main = "gocal",
+  build = "go install ./cmd/gocal",
   opts = {
     keymaps = true, -- <leader>cc toggle, <leader>cq quick, <leader>ca agenda, <leader>cp pick, <leader>cb block
   },
@@ -166,7 +167,7 @@ This repository is also a zero-dependency Neovim plugin (`lua/gocal/`, `plugin/g
 
 ### Host-Neovim Editing (`$NVIM`)
 
-When `gocal` runs inside a Neovim terminal (float or split), pressing `e` or `Enter` on any item detects `$NVIM` and opens the YAML+Markdown buffer directly in the host Neovim instance instead of spawning a nested `nvim`. When `gocal.nvim` is loaded, the floating `gocal` window hides during editing and re-opens automatically when you `:wq`. Set `GOCAL_NVIM_NEST=1` to force nested editing.
+When `gocal` runs inside a Neovim terminal (float or split), pressing `E` (or `Ctrl+E` inside the `e` edit composer) detects `$NVIM` and opens the YAML+Markdown buffer directly in the host Neovim instance instead of spawning a nested `nvim`. When `gocal.nvim` is loaded, the floating `gocal` window hides during editing and re-opens automatically when you `:wq`. Set `GOCAL_NVIM_NEST=1` to force nested editing.
 
 ### Statusline & Telescope
 
@@ -183,8 +184,8 @@ When `gocal` runs inside a Neovim terminal (float or split), pressing `e` or `En
 | `~/.config/gocal-tui/token.json` | Stored OAuth2 token (`0600`) |
 | `~/.local/share/gocal-tui/cache.db` | Local SQLite cache (WAL mode) |
 | `GOCAL_THEME` | Override TUI theme ID (also `--theme` CLI flag) |
-| `GOCAL_TASKS_FILE` | Override path to `todo.txt` (also `TODO_FILE` / `TODO_DIR`) |
-| `GOCAL_EDITOR` | Override external notes editor (falls back to `$VISUAL`, `$EDITOR`, `nvim`) |
+| `GOCAL_TASKS_FILE` | Legacy `todo.txt` path for one-time import into SQLite backlog |
+| `GOCAL_EDITOR` | Override external editor (falls back to `$VISUAL`, `$EDITOR`, `nvim`) |
 | `GOCAL_NVIM_NEST` | Set to `1` to disable host-Neovim (`$NVIM`) remote buffer handoff |
 | `GOCAL_CREDENTIALS_PATH` | Override path to `credentials.json` |
 | `XDG_CONFIG_HOME` / `XDG_DATA_HOME` | Override XDG config and data base directories |

@@ -13,7 +13,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := newRootCmd().ExecuteContext(ctx); err != nil {
+	if err := executeRoot(ctx, newRootCmd(), os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "gocal:", err)
 		os.Exit(1)
 	}
@@ -37,11 +37,14 @@ func newRootCmd() *cobra.Command {
 		"",
 		"TUI theme ID (overrides config and GOCAL_THEME)",
 	)
-	root.Flags().StringVar(&launch.view, "view", "", "initial TUI view: day, week, or month")
-	root.Flags().StringVar(
-		&launch.date,
+	root.Flags().Var(
+		&validatedStringValue{dst: &launch.view, validate: validateViewFlag},
+		"view",
+		"initial TUI view: day, week, or month",
+	)
+	root.Flags().Var(
+		&validatedStringValue{dst: &launch.date, validate: validateDateFlag},
 		"date",
-		"",
 		"initial anchor date (today, tomorrow, +Nd, YYYY-MM-DD)",
 	)
 	root.Flags().BoolVar(
@@ -49,6 +52,10 @@ func newRootCmd() *cobra.Command {
 		"backlog",
 		false,
 		"open with unscheduled backlog pane visible",
+	)
+	root.SetUsageTemplate(
+		root.UsageTemplate() +
+			"\nPrefix any flag with / after the dashes (e.g. --/flag, -/h) to validate and ignore.\n",
 	)
 	root.AddCommand(
 		newAuthCmd(),

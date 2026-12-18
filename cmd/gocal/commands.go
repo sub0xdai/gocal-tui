@@ -40,6 +40,23 @@ func validateViewFlag(raw string) error {
 	}
 }
 
+func validateDateFlag(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	now := time.Now()
+	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	if _, err := parseTimeArg(raw, startOfToday, false); err != nil {
+		return fmt.Errorf("invalid --date %q: %w", raw, err)
+	}
+	return nil
+}
+
+func validateAgendaFormatFlag(raw string) error {
+	_, err := resolveAgendaFormat(raw, false, false)
+	return err
+}
+
 func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
 	if err := validateViewFlag(launch.view); err != nil {
 		return err
@@ -138,7 +155,7 @@ func newAuthCmd() *cobra.Command {
 
 func newAgendaCmd() *cobra.Command {
 	var offline bool
-	var format string
+	format := "text"
 	var asJSON bool
 	var asMarkdown bool
 	cmd := &cobra.Command{
@@ -177,7 +194,11 @@ func newAgendaCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&offline, "offline", false, "read only from local cache")
-	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json, or markdown")
+	cmd.Flags().Var(
+		&validatedStringValue{dst: &format, validate: validateAgendaFormatFlag},
+		"format",
+		"output format: text, json, or markdown",
+	)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output events as JSON")
 	cmd.Flags().BoolVar(&asMarkdown, "markdown", false, "output events as Markdown")
 	return cmd

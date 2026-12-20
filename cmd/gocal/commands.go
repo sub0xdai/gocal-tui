@@ -271,6 +271,11 @@ func newListCmd() *cobra.Command {
 
 func newQuickCmd() *cobra.Command {
 	var calendarID string
+	var localOnly bool
+	var session bool
+	var done bool
+	var extraTags []string
+	var note string
 	cmd := &cobra.Command{
 		Use:   "quick <text>",
 		Short: "create a scheduled or backlog item from plain English",
@@ -289,8 +294,9 @@ func newQuickCmd() *cobra.Command {
 			if err := ensureCalendarRow(cmd.Context(), cache, calendarID); err != nil {
 				return err
 			}
-			ev := parsed.Event
-			ev.CalendarID = calendarID
+			ev := applyQuickOptions(
+				parsed.Event, calendarID, session, done, extraTags, note, now, time.Local,
+			)
 			if ev.Kind == model.Unscheduled {
 				ev.ID = fmt.Sprintf("local-%d", now.UnixNano())
 				if err := cache.UpsertEvents(cmd.Context(), []model.Event{ev}); err != nil {
@@ -299,11 +305,92 @@ func newQuickCmd() *cobra.Command {
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "added (backlog): %s\n", ev.Summary)
 				return err
 			}
+			if localOnly || model.IsLocalOnlyCalendar(ev.CalendarID) {
+				return saveLocalOnlyQuickEvent(cmd.Context(), cmd.OutOrStdout(), cache, ev, now)
+			}
 			return saveQuickEvent(cmd.Context(), cmd.OutOrStdout(), paths, cache, ev, now)
 		},
 	}
 	cmd.Flags().StringVar(&calendarID, "calendar", "primary", "target calendar ID")
+	cmd.Flags().BoolVar(&localOnly, "local", false, "keep item local-only without Google sync")
+	cmd.Flags().BoolVar(&session, "session", false, "default unscheduled item to today's session")
+	cmd.Flags().BoolVar(&done, "done", false, "mark item completed on creation")
+	cmd.Flags().StringArrayVar(&extraTags, "tag", nil, "attach tag (repeatable)")
+	cmd.Flags().StringVar(&note, "note", "", "attach provenance or description note")
 	return cmd
+}
+
+func applyQuickOptions(
+	ev model.Event,
+	calendarID string,
+	session, done bool,
+	extraTags []string,
+	note string,
+	now time.Time,
+	loc *time.Location,
+) model.Event {
+	ev.CalendarID = calendarID
+	ev.Done = done
+	if session && ev.Kind == model.Unscheduled {
+		localNow := now.In(loc)
+		day := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
+		ev.Kind = model.AllDay
+		ev.Start = day
+		ev.End = day.AddDate(0, 0, 1)
+	}
+	ev.Tags = mergeTags(ev.Tags, extraTags)
+	if trimmed := strings.TrimSpace(note); trimmed != "" {
+		if strings.TrimSpace(ev.Description) == "" {
+			ev.Description = trimmed
+		} else {
+			ev.Description = ev.Description + "\n" + trimmed
+		}
+	}
+	return ev
+}
+
+func mergeTags(existing, extra []string) []string {
+	if len(extra) == 0 {
+		return existing
+	}
+	seen := make(map[string]struct{}, len(existing)+len(extra))
+	out := make([]string, 0, len(existing)+len(extra))
+	for _, raw := range append(append([]string(nil), existing...), extra...) {
+		tag := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+		if tag == "" {
+			continue
+		}
+		if _, dup := seen[tag]; dup {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	return out
+}
+
+func saveLocalOnlyQuickEvent(
+	ctx context.Context,
+	w io.Writer,
+	cache *store.Store,
+	ev model.Event,
+	now time.Time,
+) error {
+	prefix := "local"
+	if ev.CalendarID == model.CalendarZettelkasten {
+		prefix = "zk"
+	}
+	ev.ID = fmt.Sprintf("%s-%d", prefix, now.UnixNano())
+	if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(
+		w,
+		"added (session): %s (%s)\n",
+		ev.Summary,
+		formatEventTime(ev, time.Local),
+	)
+	return err
 }
 
 func saveQuickEvent(
@@ -463,7 +550,7 @@ func isCacheStale(ctx context.Context, cache *store.Store, now time.Time) bool {
 		return true
 	}
 	for _, cal := range calendars {
-		if !cal.Selected {
+		if !cal.Selected || model.IsLocalOnlyCalendar(cal.ID) {
 			continue
 		}
 		state, err := cache.SyncState(ctx, cal.ID)
@@ -500,9 +587,13 @@ func ensureCalendarRow(ctx context.Context, cache *store.Store, calendarID strin
 			return nil
 		}
 	}
+	summary := calendarID
+	if calendarID == model.CalendarZettelkasten {
+		summary = "Zettelkasten"
+	}
 	return cache.UpsertCalendars(ctx, []model.Calendar{{
 		ID:       calendarID,
-		Summary:  calendarID,
+		Summary:  summary,
 		Selected: true,
 	}})
 }
@@ -618,6 +709,9 @@ func writeAgenda(w io.Writer, events []model.Event, loc *time.Location) error {
 
 func formatEventTime(ev model.Event, loc *time.Location) string {
 	if ev.Kind == model.AllDay {
+		if ev.CalendarID == model.CalendarZettelkasten {
+			return "Session"
+		}
 		return "All day"
 	}
 	return fmt.Sprintf("%s-%s", ev.Start.In(loc).Format("15:04"), ev.End.In(loc).Format("15:04"))

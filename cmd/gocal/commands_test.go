@@ -336,3 +336,96 @@ func TestShowDeleteOpenAndTodoCLI(t *testing.T) {
 		t.Fatal("expected error for invalid --view bogus")
 	}
 }
+
+func TestZettelkastenSessionLocalOnlyCLI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	t.Setenv("GOCAL_CREDENTIALS_PATH", filepath.Join(tmp, "missing-creds.json"))
+	t.Setenv("GOCAL_TASKS_FILE", filepath.Join(tmp, "todo.txt"))
+
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		cmd := newRootCmd()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("gocal %v: %v (%s)", args, err, out.String())
+		}
+		return out.String()
+	}
+
+	taskOut := run(
+		"quick",
+		"--calendar", model.CalendarZettelkasten,
+		"--local",
+		"--session",
+		"--tag", "zk",
+		"--tag", "zkt",
+		"--tag", "session",
+		"--note", "Source: Obsidian [[2026-12-21]] (zkt)",
+		"repopulate json #api",
+	)
+	if !strings.Contains(taskOut, "added (session): repopulate json (Session)") {
+		t.Fatalf("unexpected task output: %q", taskOut)
+	}
+
+	logOut := run(
+		"quick",
+		"--calendar", model.CalendarZettelkasten,
+		"--local",
+		"--session",
+		"--done",
+		"--tag", "zk",
+		"--tag", "zkl",
+		"--tag", "session",
+		"--note", "Source: Obsidian [[2026-12-21]] (zkl)",
+		"shipped batch parser",
+	)
+	if !strings.Contains(logOut, "added (session): shipped batch parser (Session)") {
+		t.Fatalf("unexpected log output: %q", logOut)
+	}
+
+	rawJSON := run("agenda", "today", "--offline", "--json")
+	var evs []agendaJSONEvent
+	if err := json.Unmarshal([]byte(rawJSON), &evs); err != nil || len(evs) != 2 {
+		t.Fatalf("agenda json len=%d err=%v raw=%s", len(evs), err, rawJSON)
+	}
+	for _, ev := range evs {
+		if ev.CalendarID != model.CalendarZettelkasten {
+			t.Fatalf("expected calendar %q, got %q", model.CalendarZettelkasten, ev.CalendarID)
+		}
+		if !strings.HasPrefix(ev.ID, "zk-") {
+			t.Fatalf("expected zk- prefix ID, got %q", ev.ID)
+		}
+	}
+
+	textAgenda := run("agenda", "today", "--offline")
+	if !strings.Contains(textAgenda, "Session") {
+		t.Fatalf("expected Session label in agenda:\n%s", textAgenda)
+	}
+
+	_, cache, err := openStore()
+	if err != nil {
+		t.Fatalf("openStore: %v", err)
+	}
+	defer cache.Close()
+	ops, err := cache.PendingOps(context.Background())
+	if err != nil {
+		t.Fatalf("PendingOps: %v", err)
+	}
+	if len(ops) != 0 {
+		t.Fatalf("expected 0 pending ops for local-only zk items, got %d", len(ops))
+	}
+
+	delOut := run("delete", evs[0].ID)
+	if !strings.Contains(delOut, "deleted (local):") {
+		t.Fatalf("unexpected delete output: %q", delOut)
+	}
+	ops, err = cache.PendingOps(context.Background())
+	if err != nil || len(ops) != 0 {
+		t.Fatalf("expected 0 pending ops after local-only delete, got %d err=%v", len(ops), err)
+	}
+}

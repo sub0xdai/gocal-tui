@@ -74,7 +74,12 @@ func writeBacklogText(w io.Writer, items []model.Event) error {
 	}
 	for _, ev := range items {
 		box := "[ ]"
-		if ev.Done {
+		if ev.CalendarID == model.CalendarZettelkasten {
+		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
+			return err
+		}
+	}
+	if ev.Done {
 			box = "[x]"
 		}
 		prio := ""
@@ -95,7 +100,12 @@ func writeBacklogMarkdown(w io.Writer, items []model.Event) error {
 	}
 	for _, ev := range items {
 		box := "[ ]"
-		if ev.Done {
+		if ev.CalendarID == model.CalendarZettelkasten {
+		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
+			return err
+		}
+	}
+	if ev.Done {
 			box = "[x]"
 		}
 		if _, err := fmt.Fprintf(w, "- %s %s\n", box, ev.Summary); err != nil {
@@ -158,6 +168,11 @@ func writeEventDetail(w io.Writer, ev model.Event, loc *time.Location) error {
 	}
 	if _, err := fmt.Fprintf(w, "  when:     %s\n", when); err != nil {
 		return err
+	}
+	if ev.CalendarID == model.CalendarZettelkasten {
+		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
+			return err
+		}
 	}
 	if ev.Done {
 		if _, err := fmt.Fprintln(w, "  done:     true"); err != nil {
@@ -238,7 +253,7 @@ func saveEventUpdate(
 	prev, ev model.Event,
 	now time.Time,
 ) error {
-	if ev.Kind == model.Unscheduled {
+	if ev.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(ev.CalendarID) {
 		if err := cache.UpsertEvents(ctx, []model.Event{ev}); err != nil {
 			return err
 		}
@@ -247,7 +262,11 @@ func saveEventUpdate(
 				return err
 			}
 		}
-		_, err := fmt.Fprintf(w, "updated (backlog): %s\n", ev.Summary)
+		label := "backlog"
+		if model.IsLocalOnlyCalendar(ev.CalendarID) {
+			label = "local"
+		}
+		_, err := fmt.Fprintf(w, "updated (%s): %s\n", label, ev.Summary)
 		return err
 	}
 	if strings.HasPrefix(ev.ID, "local-") {
@@ -374,11 +393,15 @@ func deleteEventCLI(
 	ev model.Event,
 	now time.Time,
 ) error {
-	if ev.Kind == model.Unscheduled {
+	if ev.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(ev.CalendarID) {
 		if err := cache.DeleteEvent(ctx, ev.CalendarID, ev.ID); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(w, "deleted (backlog): %s\n", ev.Summary)
+		label := "backlog"
+		if model.IsLocalOnlyCalendar(ev.CalendarID) {
+			label = "local"
+		}
+		_, err := fmt.Fprintf(w, "deleted (%s): %s\n", label, ev.Summary)
 		return err
 	}
 	if strings.HasPrefix(ev.ID, "local-") {

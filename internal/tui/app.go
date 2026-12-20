@@ -892,6 +892,10 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 			a.statusMsg = "added to backlog"
 			return a, nil
 		}
+		if model.IsLocalOnlyCalendar(ev.CalendarID) {
+			a.reloadFromCache()
+			return a, nil
+		}
 		if a.writer == nil {
 			if err := a.enqueueLocalOp(model.OpCreate, ev); err != nil {
 				a.errMsg = err.Error()
@@ -902,7 +906,7 @@ func (a *App) createEvent(ev model.Event) (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
-	if ev.Kind == model.Unscheduled || a.writer == nil {
+	if ev.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(ev.CalendarID) || a.writer == nil {
 		return a, nil
 	}
 	a.statusMsg = "saving..."
@@ -969,6 +973,10 @@ func (a *App) applyEventUpdate(prev, updated model.Event) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	if model.IsLocalOnlyCalendar(updated.CalendarID) {
+		a.reloadFromCache()
+		return a, nil
+	}
 	if prev.Kind == model.Unscheduled && updated.Kind == model.Unscheduled {
 		a.reloadFromCache()
 		return a, nil
@@ -1025,7 +1033,7 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 			a.errMsg = err.Error()
 			return a, nil
 		}
-		if prev.Kind == model.Unscheduled {
+		if prev.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(prev.CalendarID) {
 			a.reloadFromCache()
 			return a, nil
 		}
@@ -1039,7 +1047,9 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
-	if prev.Kind == model.Unscheduled || a.writer == nil {
+	if prev.Kind == model.Unscheduled ||
+		model.IsLocalOnlyCalendar(prev.CalendarID) ||
+		a.writer == nil {
 		return a, nil
 	}
 	a.statusMsg = "deleting..."

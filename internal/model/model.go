@@ -7,6 +7,12 @@ import (
 
 var ErrSyncTokenExpired = errors.New("sync token expired")
 
+const CalendarZettelkasten = "zettelkasten"
+
+func IsLocalOnlyCalendar(calendarID string) bool {
+	return calendarID == CalendarZettelkasten
+}
+
 type Kind string
 
 const (

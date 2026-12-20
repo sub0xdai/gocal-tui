@@ -297,6 +297,10 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 		f := detailField("ORG ", ev.Organizer, innerW, st.detailLabel, st.detailValue)
 		lines = append(lines, f)
 	}
+	if ev.CalendarID == model.CalendarZettelkasten {
+		f := detailField("SRC ", "Zettelkasten (local)", innerW, st.detailLabel, st.detailValue)
+		lines = append(lines, f)
+	}
 	if ev.Done {
 		f := detailField("DONE", "completed", innerW, st.detailLabel, st.itemMuted)
 		lines = append(lines, f)
@@ -334,6 +338,9 @@ func formatShortTime(ev model.Event) string {
 		return "Backlog"
 	}
 	if ev.Kind == model.AllDay {
+		if ev.CalendarID == model.CalendarZettelkasten {
+			return "Session"
+		}
 		return "All day"
 	}
 	s := ev.Start.In(time.Local).Format("15:04")
@@ -347,6 +354,9 @@ func formatDetailTime(ev model.Event) string {
 	}
 	s := ev.Start.In(time.Local)
 	if ev.Kind == model.AllDay {
+		if ev.CalendarID == model.CalendarZettelkasten {
+			return s.Format("Mon 02 Jan 2006") + "  Work session"
+		}
 		return s.Format("Mon 02 Jan 2006") + "  All day"
 	}
 	e := ev.End.In(time.Local)

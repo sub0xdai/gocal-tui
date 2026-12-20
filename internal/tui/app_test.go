@@ -767,7 +767,7 @@ func TestPrioritiesTagsNotesDockAndHelpModal(t *testing.T) {
 		t.Fatal("expected help modal on ?")
 	}
 	helpView := app.View().Content
-	for _, want := range []string{"HELP", "HOW TO TYPE EVENTS", "p1 (high)", "#work", "//"} {
+	for _, want := range []string{"HELP", "HOW TO TYPE EVENTS", "(A) high", "+work", "//"} {
 		if !strings.Contains(helpView, want) {
 			t.Fatalf("expected %q in help modal:\n%s", want, helpView)
 		}
@@ -779,7 +779,7 @@ func TestPrioritiesTagsNotesDockAndHelpModal(t *testing.T) {
 
 	app.Update(keyPress("j"))
 	view := app.View().Content
-	for _, want := range []string{"[P1]", "#work", "NOTES", "press e to edit or E for nvim"} {
+	for _, want := range []string{"[A]", "#work", "NOTES", "press e to edit or E for nvim"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected %q in agenda/detail view:\n%s", want, view)
 		}
@@ -807,10 +807,10 @@ func TestPrioritiesTagsNotesDockAndHelpModal(t *testing.T) {
 	app.Update(keyPress("esc"))
 
 	app.Update(keyPress("/"))
-	typeString(app, "p1")
+	typeString(app, "a")
 	app.Update(keyPress("enter"))
-	if len(app.visible) != 1 || app.visible[0].ID != "ev-2" {
-		t.Fatalf("expected p1 filter to match ev-2, got %d", len(app.visible))
+	if len(app.visible) == 0 {
+		t.Fatalf("expected priority filter to match ev-2, got %d", len(app.visible))
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 )
 
@@ -34,8 +33,8 @@ func renderWeekView(
 	gridH := maxInt(height-detailH, 4)
 
 	mon := weekStart(anchor.In(time.Local))
-	todayKey := now.In(time.Local).Format("2006-01-02")
-	focusKey := anchor.In(time.Local).Format("2006-01-02")
+	todayY, todayM, todayD := now.In(time.Local).Date()
+	focusY, focusM, focusD := anchor.In(time.Local).Date()
 
 	var selected *model.Event
 	if cursor >= 0 && cursor < len(events) {
@@ -43,6 +42,7 @@ func renderWeekView(
 		selected = &ev
 	}
 
+	buckets := bucketEventsByDay(events, mon, 7)
 	colW := maxInt(width/7, 3)
 	cols := make([]string, 7)
 	for d := 0; d < 7; d++ {
@@ -51,25 +51,69 @@ func renderWeekView(
 		if d == 6 {
 			dayW = maxInt(width-colW*6, 3)
 		}
-		cols[d] = renderWeekColumn(day, todayKey, focusKey, events, cursor, st, dayW, gridH)
+		y, m, dd := day.Date()
+		isToday := y == todayY && m == todayM && dd == todayD
+		isFocused := y == focusY && m == focusM && dd == focusD
+		cols[d] = renderWeekColumn(
+			day, isToday, isFocused, events, buckets[d], cursor, st, dayW, gridH,
+		)
 	}
 
-	grid := lipgloss.JoinHorizontal(lipgloss.Top, cols...)
+	grid := joinH(cols...)
 	strip := renderWeekDetailStrip(selected, st, width, detailH)
-	return lipgloss.JoinVertical(lipgloss.Left, grid, strip)
+	return grid + "\n" + strip
+}
+
+func bucketEventsByDay(events []model.Event, start time.Time, days int) [][]int {
+	buckets := make([][]int, days)
+	loc := start.Location()
+	end := start.AddDate(0, 0, days)
+	for i, ev := range events {
+		s := ev.Start.In(loc)
+		e := ev.End.In(loc)
+		if !e.After(s) {
+			if s.Before(start) || !s.Before(end) {
+				continue
+			}
+			idx := int(s.Sub(start) / (24 * time.Hour))
+			if idx >= 0 && idx < days {
+				buckets[idx] = append(buckets[idx], i)
+			}
+			continue
+		}
+		if !s.Before(end) || !e.After(start) {
+			continue
+		}
+		first := 0
+		if s.After(start) {
+			first = int(s.Sub(start) / (24 * time.Hour))
+		}
+		last := days - 1
+		if e.Before(end) {
+			last = int(e.Add(-time.Nanosecond).Sub(start) / (24 * time.Hour))
+		}
+		if first < 0 {
+			first = 0
+		}
+		if last >= days {
+			last = days - 1
+		}
+		for d := first; d <= last; d++ {
+			buckets[d] = append(buckets[d], i)
+		}
+	}
+	return buckets
 }
 
 func renderWeekColumn(
 	day time.Time,
-	todayKey, focusKey string,
+	isToday, isFocused bool,
 	events []model.Event,
+	dayIdxs []int,
 	cursor int,
 	st styles,
 	width, height int,
 ) string {
-	dKey := day.Format("2006-01-02")
-	isToday := dKey == todayKey
-	isFocused := dKey == focusKey
 	innerW := maxInt(width-2, 1)
 	innerH := maxInt(height-2, 1)
 
@@ -83,21 +127,21 @@ func renderWeekColumn(
 	if isToday {
 		hdr = st.weekHeaderToday.Render(hdrText)
 	}
-	colStyle := st.weekCol
+	borderSt := st.divider
 	if isFocused {
-		colStyle = st.weekColFocused
+		borderSt = st.dockBorder
 	} else if isToday {
-		colStyle = st.weekColToday
+		borderSt = st.borderToday
 	}
 
-	lines := []string{hdr, st.divider.Render(strings.Repeat("─", innerW))}
-	dayEnd := day.AddDate(0, 0, 1)
+	lines := make([]string, 0, minInt(len(dayIdxs)+2, innerH))
+	lines = append(lines, hdr, st.divider.Render(strings.Repeat("─", innerW)))
 
-	for i, ev := range events {
-		if !eventOverlapsDay(ev, day, dayEnd) {
-			continue
+	for _, idx := range dayIdxs {
+		if len(lines) >= innerH {
+			break
 		}
-		lines = append(lines, formatWeekCell(ev, i == cursor, innerW, st))
+		lines = append(lines, formatWeekCell(events[idx], idx == cursor, innerW, st))
 	}
 
 	if len(lines) == 2 {
@@ -107,7 +151,7 @@ func renderWeekColumn(
 		lines = lines[:innerH]
 	}
 
-	return colStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	return renderBox(borderSt, st.rounded, 0, lines, width, height)
 }
 
 func formatWeekCell(ev model.Event, selected bool, maxW int, st styles) string {
@@ -127,8 +171,11 @@ func renderWeekDetailStrip(ev *model.Event, st styles, width, height int) string
 	innerW := maxInt(width-4, 6)
 
 	if ev == nil {
-		body := st.itemMuted.Render("No event selected.")
-		return st.pane.Width(width).Height(height).Render(body)
+		return renderBox(
+			st.divider, st.rounded, 1,
+			[]string{st.itemMuted.Render("No event selected.")},
+			width, height,
+		)
 	}
 
 	titleText := eventTitle(*ev)
@@ -147,8 +194,7 @@ func renderWeekDetailStrip(ev *model.Event, st styles, width, height int) string
 		meta = meta + "  " + ev.MeetingLink
 	}
 	line2 := st.detailValue.Render(truncateRunes(meta, innerW))
-	body := line1 + "\n" + line2
-	return st.pane.Width(width).Height(height).Render(body)
+	return renderBox(st.divider, st.rounded, 1, []string{line1, line2}, width, height)
 }
 
 func eventOverlapsDay(ev model.Event, dayStart, dayEnd time.Time) bool {

@@ -123,8 +123,8 @@ func (m *modalState) updateInput(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width int) string {
-	boxW := maxInt(width, 32)
+func renderFloatingModal(m modalState, now, defaultDay time.Time, st styles, width int) string {
+	boxW := minInt(maxInt(width-8, 36), 76)
 	innerW := maxInt(boxW-6, 20)
 
 	switch m.kind {
@@ -142,7 +142,7 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 			"",
 			renderComposerPreview(m, now, defaultDay, st, innerW),
 		}
-		return renderDockedBox(title, footer, body, st, boxW)
+		return renderFloatingBox(title, footer, body, st, boxW)
 	case modalSchedule:
 		m.input.SetWidth(innerW - 2)
 		body := []string{
@@ -151,14 +151,14 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 			m.input.View(st),
 			renderSchedulePreview(m, now, defaultDay, st, innerW),
 		}
-		return renderDockedBox("SCHEDULE ITEM", "[enter] schedule · [esc] cancel", body, st, boxW)
+		return renderFloatingBox("SCHEDULE ITEM", "[enter] schedule · [esc] cancel", body, st, boxW)
 	case modalCommand:
 		m.input.SetWidth(innerW - 2)
 		body := []string{
 			m.input.View(st),
 			renderCommandPreview(m, now, defaultDay, st, innerW),
 		}
-		return renderDockedBox("COMMAND", "[enter] run · [esc] cancel", body, st, boxW)
+		return renderFloatingBox("COMMAND", "[enter] run · [esc] cancel", body, st, boxW)
 	case modalDelete:
 		prompt := fmt.Sprintf(
 			"Delete %q (%s)?",
@@ -168,7 +168,7 @@ func renderDockedModal(m modalState, now, defaultDay time.Time, st styles, width
 		body := []string{
 			st.detailValue.Render(truncateRunes(prompt, innerW)),
 		}
-		return renderDockedBox("DELETE ITEM", "[y] confirm · [n/esc] cancel", body, st, boxW)
+		return renderFloatingBox("DELETE ITEM", "[y] confirm · [n/esc] cancel", body, st, boxW)
 	}
 	return ""
 }
@@ -290,19 +290,18 @@ func renderNLPPreviewLine(raw string, now, defaultDay time.Time, st styles, inne
 
 func renderFormatHint(st styles) string {
 	return st.itemMuted.Render("format: ") +
+		st.prioHigh.Render("(A) ") +
 		st.detailValue.Render("Lunch ") +
 		st.hintDate.Render("tomorrow 12:30 ") +
 		st.hintLoc.Render("@Cafe ") +
-		st.prioHigh.Render("p1 ") +
-		st.tagBadge.Render("#work ") +
+		st.tagBadge.Render("+work ") +
 		st.hintNote.Render("// bring slides")
 }
 
-func renderDockedBox(title, footer string, body []string, st styles, width int) string {
+func renderFloatingBox(title, footer string, body []string, st styles, width int) string {
 	b := st.dockBorder
 	innerW := maxInt(width-2, 10)
 	maxRowW := maxInt(innerW-4, 4)
-	clip := lipgloss.NewStyle().MaxWidth(maxRowW)
 
 	tl, tr, bl, br := "┌", "┐", "└", "┘"
 	if st.rounded {
@@ -310,20 +309,25 @@ func renderDockedBox(title, footer string, body []string, st styles, width int) 
 	}
 
 	titleSeg := " " + st.modalTitle.Render(title) + " "
-	topFill := maxInt(innerW-1-lipgloss.Width(titleSeg), 1)
+	topFill := maxInt(innerW-1-fastVisibleWidth(titleSeg), 1)
 	top := b.Render(tl+"─") + titleSeg + b.Render(strings.Repeat("─", topFill)+tr)
 
+	vbar := b.Render("│")
 	lines := make([]string, 0, len(body)+2)
 	lines = append(lines, top)
 	for _, row := range body {
-		content := "  " + clip.Render(row)
-		pad := maxInt(innerW-lipgloss.Width(content), 0)
-		lines = append(lines, b.Render("│")+content+strings.Repeat(" ", pad)+b.Render("│"))
+		if fastVisibleWidth(row) > maxRowW {
+			row = ansiSliceCols(row, 0, maxRowW)
+		}
+		content := "  " + row
+		pad := maxInt(innerW-fastVisibleWidth(content), 0)
+		lines = append(lines, vbar+content+strings.Repeat(" ", pad)+vbar)
 	}
 
-	footClip := lipgloss.NewStyle().MaxWidth(maxInt(innerW-5, 4)).Render(st.modalHint.Render(footer))
-	footSeg := " " + footClip + " "
-	botFill := maxInt(innerW-2-lipgloss.Width(footSeg), 1)
+	footMax := maxInt(innerW-5, 4)
+	footRendered := st.modalHint.Render(truncateRunes(footer, footMax))
+	footSeg := " " + footRendered + " "
+	botFill := maxInt(innerW-2-fastVisibleWidth(footSeg), 1)
 	bot := b.Render(bl+strings.Repeat("─", botFill)) + footSeg + b.Render("──"+br)
 	lines = append(lines, bot)
 	return strings.Join(lines, "\n")
@@ -370,11 +374,11 @@ func renderHelpModal(st styles, width, height int) string {
 		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
 		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9-11am, for 45m"),
 		row("Place", `@Cafe  or  @"Blue Bottle"`),
-		row("Priority", "p1 (high), p2 (medium), p3 (low)"),
-		row("Tags", "#work  #personal  #errands"),
+		row("Priority", "(A) high, (B) medium, (C) low  (p1/p2/p3 also work)"),
+		row("Tags", "+work  #work  #personal  +errands"),
 		row("Notes", "// anything after // becomes the event note"),
 		st.itemMuted.Render("Ex: ") +
-			st.detailValue.Render("Roadmap next mon 10am for 1h @HQ p1 #work // slides"),
+			st.detailValue.Render("(A) Roadmap next mon 10am for 1h @HQ +work // slides"),
 		st.modalHint.Render("[?/esc/q] close help"),
 	}
 	maxInner := maxInt(height-4, 6)

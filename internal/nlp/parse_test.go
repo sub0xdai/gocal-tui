@@ -245,7 +245,7 @@ func TestParsePrioritiesAndTags(t *testing.T) {
 	}
 
 	formatted := Format(ev, loc)
-	want := "Ship release 2026-12-11 10:00-11:00 @HQ p1 #work #launch // checklist ready"
+	want := "Ship release 2026-12-11 10:00-11:00 @HQ (A) #work #launch // checklist ready"
 	if formatted != want {
 		t.Fatalf("Format = %q, want %q", formatted, want)
 	}
@@ -257,6 +257,19 @@ func TestParsePrioritiesAndTags(t *testing.T) {
 	res3, err := Parse("Read book p3 #reading", now, loc)
 	if err != nil || res3.Event.Priority != model.PriorityLow {
 		t.Fatalf("expected PriorityLow for p3, got %+v err=%v", res3.Event, err)
+	}
+	res4, err := Parse("(B) Buy macbook @shops +tech due:2026-12-20", now, loc)
+	if err != nil || res4.Event.Priority != model.PriorityMed ||
+		res4.Event.Summary != "Buy macbook" || res4.Event.Location != "shops" ||
+		len(res4.Event.Tags) != 1 || res4.Event.Tags[0] != "tech" ||
+		res4.Event.Start.Format("2006-01-02") != "2026-12-20" {
+		t.Fatalf("tuxedo syntax parse failed: %+v err=%v", res4.Event, err)
+	}
+	res5, err := Parse("(C) Buy a book +study due:tomorrow", now, loc)
+	if err != nil || res5.Event.Priority != model.PriorityLow ||
+		res5.Event.Summary != "Buy a book" ||
+		res5.Event.Start.Format("2006-01-02") != "2026-12-11" {
+		t.Fatalf("tuxedo (C) + due:tomorrow parse failed: %+v err=%v", res5.Event, err)
 	}
 }
 

@@ -45,6 +45,7 @@ type styles struct {
 	inputCursor      lipgloss.Style
 	inputValue       lipgloss.Style
 	dockBorder       lipgloss.Style
+	borderToday      lipgloss.Style
 	hintDate         lipgloss.Style
 	hintLoc          lipgloss.Style
 	hintNote         lipgloss.Style
@@ -149,6 +150,7 @@ func applyOverlayStyles(s *styles, p palette, bdr lipgloss.Border) {
 	s.inputCursor = withBG(withFG(lipgloss.NewStyle(), p.onAcc), p.accent)
 	s.inputValue = withFG(lipgloss.NewStyle(), p.bright)
 	s.dockBorder = withFG(lipgloss.NewStyle(), p.borderFocus)
+	s.borderToday = withFG(lipgloss.NewStyle(), p.accent)
 	s.hintDate = withFG(lipgloss.NewStyle(), p.link)
 	s.hintLoc = withFG(lipgloss.NewStyle(), p.loc)
 	s.hintNote = withFG(lipgloss.NewStyle(), p.muted)

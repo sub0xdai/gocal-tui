@@ -57,11 +57,11 @@ func renderAgendaView(
 			backlogBox := renderBacklogPane(
 				rail.items, rail.cursor, rail.focused, st, rightW, backlogH,
 			)
-			rightCol := lipgloss.JoinVertical(lipgloss.Left, detailBox, backlogBox)
-			return lipgloss.JoinHorizontal(lipgloss.Top, listBox, rightCol)
+			rightCol := detailBox + "\n" + backlogBox
+			return joinH(listBox, rightCol)
 		}
 		detailBox := renderEventDetailPane(selected, st, rightW, height)
-		return lipgloss.JoinHorizontal(lipgloss.Top, listBox, detailBox)
+		return joinH(listBox, detailBox)
 	}
 
 	if width >= 50 && height >= 12 {
@@ -74,10 +74,10 @@ func renderAgendaView(
 			backlogBox := renderBacklogPane(
 				rail.items, rail.cursor, rail.focused, st, width, bottomH,
 			)
-			return lipgloss.JoinVertical(lipgloss.Left, listBox, backlogBox)
+			return listBox + "\n" + backlogBox
 		}
 		detailBox := renderEventDetailPane(selected, st, width, bottomH)
-		return lipgloss.JoinVertical(lipgloss.Left, listBox, detailBox)
+		return listBox + "\n" + detailBox
 	}
 
 	if rail.show && rail.focused {
@@ -166,11 +166,11 @@ func renderAgendaListPane(
 		lines = append(lines, r.text)
 	}
 
-	paneStyle := st.pane
+	borderSt := st.divider
 	if focused {
-		paneStyle = st.paneFocused
+		borderSt = st.dockBorder
 	}
-	return paneStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	return renderBox(borderSt, st.rounded, 1, lines, width, height)
 }
 
 func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles) string {
@@ -219,11 +219,11 @@ func formatAgendaRow(ev model.Event, selected, isNext bool, maxW int, st styles)
 func renderPriorityBadge(p model.Priority, st styles) string {
 	switch p {
 	case model.PriorityHigh:
-		return st.prioHigh.Render("[P1]")
+		return st.prioHigh.Render("[A]")
 	case model.PriorityMed:
-		return st.prioMed.Render("[P2]")
+		return st.prioMed.Render("[B]")
 	case model.PriorityLow:
-		return st.prioLow.Render("[P3]")
+		return st.prioLow.Render("[C]")
 	default:
 		return ""
 	}
@@ -232,11 +232,11 @@ func renderPriorityBadge(p model.Priority, st styles) string {
 func formatPriorityDetail(p model.Priority) string {
 	switch p {
 	case model.PriorityHigh:
-		return "P1 (High)"
+		return "A (High)"
 	case model.PriorityMed:
-		return "P2 (Medium)"
+		return "B (Medium)"
 	case model.PriorityLow:
-		return "P3 (Low)"
+		return "C (Low)"
 	default:
 		return ""
 	}
@@ -258,8 +258,11 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 	innerH := maxInt(height-2, 1)
 
 	if ev == nil {
-		body := st.itemMuted.Render("Select an event to inspect details.")
-		return st.pane.Width(width).Height(height).Render(body)
+		return renderBox(
+			st.divider, st.rounded, 1,
+			[]string{st.itemMuted.Render("Select an event to inspect details.")},
+			width, height,
+		)
 	}
 
 	lines := []string{
@@ -309,7 +312,7 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 	if len(lines) > innerH {
 		lines = lines[:innerH]
 	}
-	return st.pane.Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	return renderBox(st.divider, st.rounded, 1, lines, width, height)
 }
 
 func detailField(label, val string, maxW int, lblSt, valSt lipgloss.Style) string {

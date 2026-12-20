@@ -229,11 +229,11 @@ func parsePriority(raw string) (model.Priority, error) {
 	switch strings.ToUpper(strings.TrimSpace(raw)) {
 	case "", "NONE", "0":
 		return model.PriorityNone, nil
-	case "P1", "1", "HIGH":
+	case "A", "(A)", "P1", "1", "HIGH":
 		return model.PriorityHigh, nil
-	case "P2", "2", "MED", "MEDIUM":
+	case "B", "(B)", "P2", "2", "MED", "MEDIUM":
 		return model.PriorityMed, nil
-	case "P3", "3", "LOW":
+	case "C", "(C)", "P3", "3", "LOW":
 		return model.PriorityLow, nil
 	default:
 		return model.PriorityNone, fmt.Errorf("%w: invalid priority %q", ErrInvalidDoc, raw)

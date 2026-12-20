@@ -45,12 +45,11 @@ func renderBacklogPane(
 	}
 
 	startRow, endRow := visibleWindow(len(rows), cursorRow, innerH)
-	body := strings.Join(rows[startRow:endRow], "\n")
-	paneStyle := st.pane
+	borderSt := st.divider
 	if focused {
-		paneStyle = st.paneFocused
+		borderSt = st.dockBorder
 	}
-	return paneStyle.Width(width).Height(height).Render(body)
+	return renderBox(borderSt, st.rounded, 1, rows[startRow:endRow], width, height)
 }
 
 func formatBacklogRow(ev model.Event, selected bool, maxW int, st styles) string {

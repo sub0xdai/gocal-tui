@@ -87,6 +87,11 @@ func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
 	}
 	settings, _ := config.LoadSettings(paths.ConfigPath)
 	themeID := resolveTheme(paths.ConfigPath, launch.theme)
+	todoPath := store.ResolveLegacyTodoPath(settings.TodoFile, paths.DataDir)
+	watchPaths := []string{paths.CachePath, paths.CachePath + "-wal"}
+	if todoPath != "" {
+		watchPaths = append(watchPaths, todoPath)
+	}
 	opts := tui.Options{
 		Theme: themeID,
 		SaveTheme: func(id string) error {
@@ -101,7 +106,12 @@ func runTUI(ctx context.Context, launch tuiLaunchOpts) error {
 		Editor:      settings.Editor,
 		InitialView: launch.view,
 		InitialDate: initialDate,
-		WatchPaths:  []string{paths.CachePath, paths.CachePath + "-wal"},
+		WatchPaths:  watchPaths,
+		OnWatchChange: func() {
+			if todoPath != "" {
+				_, _ = cache.SyncTodoFile(ctx, todoPath, "primary", time.Local)
+			}
+		},
 	}
 	return tui.Run(ctx, cache, syncer, writer, opts)
 }
@@ -417,8 +427,8 @@ func openStore() (config.Paths, *store.Store, error) {
 	ctx := context.Background()
 	if err := ensureDefaultCalendar(ctx, cache); err == nil {
 		settings, _ := config.LoadSettings(paths.ConfigPath)
-		legacyPath := store.ResolveLegacyTodoPath(settings.TodoFile, paths.DataDir)
-		_, _ = cache.ImportTodoFileOnce(ctx, legacyPath, "primary", time.Now())
+		todoPath := store.ResolveLegacyTodoPath(settings.TodoFile, paths.DataDir)
+		_, _ = cache.SyncTodoFile(ctx, todoPath, "primary", time.Local)
 	}
 	return paths, cache, nil
 }

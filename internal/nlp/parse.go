@@ -60,13 +60,13 @@ func ParseWithDefaultDate(
 
 	location := extractLocation(tokens)
 	priority := extractPriority(tokens)
-	tags := extractTags(tokens)
 	allDay := extractAllDay(tokens)
 	dur := extractDuration(tokens)
 	day, hasDate := extractDate(tokens, baseDay, loc)
 	if !hasDate {
 		day = fallbackDay
 	}
+	tags := extractTags(tokens)
 	startClock, endClock, hasTime, hasEnd := extractTime(tokens)
 	stripConnectors(tokens)
 
@@ -129,7 +129,7 @@ func Format(ev model.Event, loc *time.Location) string {
 		}
 	}
 	if ev.Priority >= model.PriorityHigh && ev.Priority <= model.PriorityLow {
-		parts = append(parts, strings.ToLower(ev.Priority.Label()))
+		parts = append(parts, "("+ev.Priority.Label()+")")
 	}
 	for _, t := range ev.Tags {
 		if s := strings.TrimSpace(strings.ToLower(t)); s != "" {
@@ -268,6 +268,8 @@ func isLocationStop(t token) bool {
 	if t.used ||
 		strings.HasPrefix(t.raw, "@") ||
 		strings.HasPrefix(t.raw, "#") ||
+		strings.HasPrefix(t.raw, "+") ||
+		strings.HasPrefix(t.lower, "due:") ||
 		strings.HasPrefix(t.lower, "loc:") {
 		return true
 	}
@@ -312,11 +314,11 @@ func extractPriority(tokens []token) model.Priority {
 
 func parsePriorityToken(s string) (model.Priority, bool) {
 	switch strings.TrimRight(s, ",.;") {
-	case "p1", "!1":
+	case "(a)", "p1", "!1":
 		return model.PriorityHigh, true
-	case "p2", "!2":
+	case "(b)", "p2", "!2":
 		return model.PriorityMed, true
-	case "p3", "!3":
+	case "(c)", "p3", "!3":
 		return model.PriorityLow, true
 	default:
 		return model.PriorityNone, false
@@ -330,7 +332,8 @@ func extractTags(tokens []token) []string {
 		if tokens[i].used || tokens[i].quoted {
 			continue
 		}
-		if !strings.HasPrefix(tokens[i].raw, "#") || len(tokens[i].raw) < 2 {
+		if (!strings.HasPrefix(tokens[i].raw, "#") && !strings.HasPrefix(tokens[i].raw, "+")) ||
+			len(tokens[i].raw) < 2 {
 			continue
 		}
 		tag := strings.ToLower(strings.TrimRight(tokens[i].raw[1:], ",.;"))
@@ -388,6 +391,9 @@ func extractDuration(tokens []token) time.Duration {
 }
 
 func extractDate(tokens []token, baseDay time.Time, loc *time.Location) (time.Time, bool) {
+	if d, ok := extractDueDate(tokens, baseDay, loc); ok {
+		return d, true
+	}
 	if d, ok := extractRelativeDate(tokens, baseDay); ok {
 		return d, true
 	}
@@ -395,6 +401,38 @@ func extractDate(tokens []token, baseDay time.Time, loc *time.Location) (time.Ti
 		return d, true
 	}
 	return extractAbsoluteDate(tokens, baseDay, loc)
+}
+
+func extractDueDate(tokens []token, baseDay time.Time, loc *time.Location) (time.Time, bool) {
+	for i := range tokens {
+		if tokens[i].used || !strings.HasPrefix(tokens[i].lower, "due:") {
+			continue
+		}
+		val := strings.TrimRight(tokens[i].lower[4:], ",.;")
+		if val == "" {
+			continue
+		}
+		if t, err := time.ParseInLocation("2006-01-02", val, loc); err == nil {
+			tokens[i].used = true
+			return t, true
+		}
+		switch val {
+		case "today", "tod":
+			tokens[i].used = true
+			return baseDay, true
+		case "tomorrow", "tom", "tmrw":
+			tokens[i].used = true
+			return baseDay.AddDate(0, 0, 1), true
+		case "yesterday":
+			tokens[i].used = true
+			return baseDay.AddDate(0, 0, -1), true
+		}
+		if wd, ok := weekdayNames[val]; ok {
+			tokens[i].used = true
+			return resolveWeekday(wd, "", baseDay), true
+		}
+	}
+	return time.Time{}, false
 }
 
 func extractRelativeDate(tokens []token, baseDay time.Time) (time.Time, bool) {

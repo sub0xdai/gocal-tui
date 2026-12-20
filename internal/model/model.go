@@ -35,11 +35,11 @@ const (
 func (p Priority) Label() string {
 	switch p {
 	case PriorityHigh:
-		return "P1"
+		return "A"
 	case PriorityMed:
-		return "P2"
+		return "B"
 	case PriorityLow:
-		return "P3"
+		return "C"
 	default:
 		return ""
 	}

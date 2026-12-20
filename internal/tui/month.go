@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/sub0xdai/gocal-tui/internal/model"
 )
 
@@ -42,8 +41,9 @@ func renderMonthView(
 
 	gridStart, _, weeks := monthGridBounds(anchor.In(time.Local))
 	targetMonth := anchor.In(time.Local).Month()
-	todayKey := now.In(time.Local).Format("2006-01-02")
-	focusKey := anchor.In(time.Local).Format("2006-01-02")
+	todayY, todayM, todayD := now.In(time.Local).Date()
+	focusY, focusM, focusD := anchor.In(time.Local).Date()
+	buckets := bucketEventsByDay(events, gridStart, weeks*7)
 
 	detailH := 4
 	if drill {
@@ -77,28 +77,32 @@ func renderMonthView(
 		}
 		cols := make([]string, 7)
 		for d := 0; d < 7; d++ {
-			day := gridStart.AddDate(0, 0, w*7+d)
+			idx := w*7 + d
+			day := gridStart.AddDate(0, 0, idx)
 			dayW := colW
 			if d == 6 {
 				dayW = maxInt(width-colW*6, 3)
 			}
+			y, m, dd := day.Date()
+			isToday := y == todayY && m == todayM && dd == todayD
+			isFocused := y == focusY && m == focusM && dd == focusD
 			cols[d] = renderMonthCell(
-				day, targetMonth, todayKey, focusKey, events, cursor, st, dayW, h,
+				day, targetMonth, isToday, isFocused, events, buckets[idx], cursor, st, dayW, h,
 			)
 		}
-		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cols...))
+		rows = append(rows, joinH(cols...))
 	}
 
-	grid := lipgloss.NewStyle().MaxHeight(gridH).Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	grid := strings.Join(rows, "\n")
 	if detailH == 0 {
 		return grid
 	}
 	if drill {
 		panel := renderMonthDayPanel(anchor, events, cursor, now, st, width, detailH)
-		return lipgloss.JoinVertical(lipgloss.Left, grid, panel)
+		return grid + "\n" + panel
 	}
 	strip := renderWeekDetailStrip(selected, st, width, detailH)
-	return lipgloss.JoinVertical(lipgloss.Left, grid, strip)
+	return grid + "\n" + strip
 }
 
 func renderMonthDayPanel(
@@ -130,45 +134,47 @@ func renderMonthDayPanel(
 }
 
 func renderMonthHeaderRow(colW, width int, st styles) string {
-	cells := make([]string, 7)
+	var b strings.Builder
+	b.Grow(width + 32)
 	for d := 0; d < 7; d++ {
 		w := colW
 		if d == 6 {
 			w = maxInt(width-colW*6, 3)
 		}
 		lbl := truncateRunes(" "+monthWeekdayLabels[d], w)
-		cells[d] = st.weekHeader.Width(w).Render(lbl)
+		if pad := w - len(lbl); pad > 0 {
+			lbl += strings.Repeat(" ", pad)
+		}
+		b.WriteString(st.weekHeader.Render(lbl))
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, cells...)
+	return b.String()
 }
 
 func renderMonthCell(
 	day time.Time,
 	targetMonth time.Month,
-	todayKey, focusKey string,
+	isToday, isFocused bool,
 	events []model.Event,
+	dayIdxs []int,
 	cursor int,
 	st styles,
 	width, height int,
 ) string {
 	innerW := maxInt(width-2, 1)
 	innerH := maxInt(height-2, 1)
-	dKey := day.Format("2006-01-02")
-	isToday := dKey == todayKey
-	isFocused := dKey == focusKey
 	inMonth := day.Month() == targetMonth
 
-	numText := day.Format("02")
+	numText := fmt.Sprintf("%02d", day.Day())
 	if isToday {
 		numText += "*"
 	}
 	numText = truncateRunes(numText, innerW)
 
-	colStyle := st.weekCol
+	borderSt := st.divider
 	if isFocused {
-		colStyle = st.weekColFocused
+		borderSt = st.dockBorder
 	} else if isToday {
-		colStyle = st.weekColToday
+		borderSt = st.borderToday
 	}
 	var numLine string
 	switch {
@@ -180,14 +186,8 @@ func renderMonthCell(
 		numLine = st.itemMuted.Render(numText)
 	}
 
-	lines := []string{numLine}
-	dayEnd := day.AddDate(0, 0, 1)
-	dayIdxs := make([]int, 0, 4)
-	for i, ev := range events {
-		if eventOverlapsDay(ev, day, dayEnd) {
-			dayIdxs = append(dayIdxs, i)
-		}
-	}
+	lines := make([]string, 0, innerH)
+	lines = append(lines, numLine)
 
 	slots := innerH - 1
 	if slots > 0 && len(dayIdxs) > 0 {
@@ -214,5 +214,5 @@ func renderMonthCell(
 	if len(lines) > innerH {
 		lines = lines[:innerH]
 	}
-	return colStyle.Width(width).Height(height).Render(strings.Join(lines, "\n"))
+	return renderBox(borderSt, st.rounded, 0, lines, width, height)
 }

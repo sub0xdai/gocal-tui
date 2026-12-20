@@ -43,14 +43,15 @@ type Writer interface {
 }
 
 type Options struct {
-	Theme       string
-	SaveTheme   func(themeID string) error
-	ShowBacklog bool
-	Editor      string
-	OpenURL     func(url string) error
-	InitialView string
-	InitialDate time.Time
-	WatchPaths  []string
+	Theme         string
+	SaveTheme     func(themeID string) error
+	ShowBacklog   bool
+	Editor        string
+	OpenURL       func(url string) error
+	InitialView   string
+	InitialDate   time.Time
+	WatchPaths    []string
+	OnWatchChange func()
 }
 
 type viewMode int
@@ -134,7 +135,14 @@ type App struct {
 	tempSeq        int
 	watchPaths     []string
 	watchToken     string
+	onWatchChange  func()
 	hostEditActive bool
+	cacheFrom      time.Time
+	cacheTo        time.Time
+	cacheLoaded    bool
+	modalBg        string
+	modalBgW       int
+	modalBgH       int
 }
 
 func Run(ctx context.Context, cache Cache, syncer Syncer, writer Writer, opts Options) error {
@@ -192,9 +200,10 @@ func newApp(
 		view:        initialView,
 		anchor:      anchor,
 		showBacklog: opts.ShowBacklog,
-		filterInput: fi,
-		watchPaths:  append([]string(nil), opts.WatchPaths...),
-		watchToken:  fileWatchFingerprint(opts.WatchPaths),
+		filterInput:   fi,
+		watchPaths:    append([]string(nil), opts.WatchPaths...),
+		watchToken:    fileWatchFingerprint(opts.WatchPaths),
+		onWatchChange: opts.OnWatchChange,
 	}
 	a.reloadFromCache()
 	if len(a.backlog) > 0 {
@@ -244,6 +253,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.width = m.Width
 		a.height = m.Height
+		a.modalBg = ""
 		return a, nil
 	case syncDoneMsg:
 		return a.handleSyncDone(m)
@@ -290,19 +300,23 @@ func (a *App) View() tea.View {
 	var body string
 	switch {
 	case a.modal.isDocked():
-		dock := renderDockedModal(a.modal, a.now(), a.anchor, a.styles, a.width)
-		dockH := lipgloss.Height(dock)
-		mainH := maxInt(bodyH-dockH, 4)
-		body = lipgloss.JoinVertical(lipgloss.Left, a.renderMainView(mainH), dock)
+		if a.modalBg == "" || a.modalBgW != a.width || a.modalBgH != bodyH {
+			a.modalBg = a.renderMainView(bodyH)
+			a.modalBgW = a.width
+			a.modalBgH = bodyH
+		}
+		box := renderFloatingModal(a.modal, a.now(), a.anchor, a.styles, a.width)
+		body = overlayCenter(a.modalBg, box, a.width, bodyH)
 	case a.modal.kind == modalTheme:
 		body = renderThemeModal(a.modal, a.styles, a.width, bodyH)
 	case a.modal.kind == modalHelp:
 		body = renderHelpModal(a.styles, a.width, bodyH)
 	default:
+		a.modalBg = ""
 		body = a.renderMainView(bodyH)
 	}
 
-	content := lipgloss.JoinVertical(lipgloss.Left, hdr, body, bar)
+	content := hdr + "\n" + body + "\n" + bar
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -423,7 +437,7 @@ func (a *App) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.jumpCursorEdge(false)
 	case "t":
 		a.anchor = a.now().In(time.Local)
-		a.reloadFromCache()
+		a.ensureWindowLoaded()
 		a.jumpCursorToNext()
 	case "/":
 		a.filterActive = true
@@ -548,7 +562,7 @@ func (a *App) moveHorizontal(delta int) {
 
 func (a *App) moveAnchorDays(days int) {
 	a.anchor = a.anchor.AddDate(0, 0, days)
-	a.reloadFromCache()
+	a.ensureWindowLoaded()
 	a.snapCursorToAnchor()
 }
 
@@ -561,8 +575,18 @@ func (a *App) shiftPeriod(dir int) {
 	default:
 		a.anchor = a.anchor.AddDate(0, 0, dir)
 	}
-	a.reloadFromCache()
+	a.ensureWindowLoaded()
 	a.snapCursorToAnchor()
+}
+
+func (a *App) ensureWindowLoaded() {
+	if !a.cacheLoaded ||
+		a.anchor.Before(a.cacheFrom.AddDate(0, 0, 15)) ||
+		a.anchor.After(a.cacheTo.AddDate(0, 0, -45)) {
+		a.reloadFromCache()
+		return
+	}
+	a.rebuildVisible()
 }
 
 func (a *App) dayEventIndices(day time.Time) []int {
@@ -770,7 +794,7 @@ func (a *App) submitCommand() (tea.Model, tea.Cmd) {
 	case "today", "t":
 		a.modal = modalState{}
 		a.anchor = a.now().In(time.Local)
-		a.reloadFromCache()
+		a.ensureWindowLoaded()
 		a.jumpCursorToNext()
 		return a, nil
 	case "day", "1":
@@ -1163,7 +1187,9 @@ func (a *App) handleWatchTick() (tea.Model, tea.Cmd) {
 	}
 	next := fileWatchFingerprint(a.watchPaths)
 	if next != a.watchToken && !a.modal.active() {
-		a.watchToken = next
+		if a.onWatchChange != nil {
+			a.onWatchChange()
+		}
 		a.reloadFromCache()
 	}
 	return a, watchTickCmd()
@@ -1316,6 +1342,10 @@ func (a *App) reloadFromCache() {
 	}
 	sortEvents(evs)
 	a.events = evs
+	a.cacheFrom = from
+	a.cacheTo = to
+	a.cacheLoaded = true
+	a.modalBg = ""
 	if backlog, bErr := a.cache.UnscheduledEvents(a.ctx, false); bErr == nil {
 		a.backlog = backlog
 		if a.backlogCursor >= len(a.backlog) {

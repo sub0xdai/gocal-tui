@@ -544,3 +544,55 @@ func TestUnscheduledDoneAndLegacyTodoImport(t *testing.T) {
 		t.Fatalf("all unscheduled = %d err=%v, want 3", len(all), err)
 	}
 }
+
+func TestSyncTodoFileUpdatesAndSchedulesDue(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+	if err := cache.UpsertCalendars(ctx, []model.Calendar{
+		{ID: "primary", Summary: "Primary", Primary: true, Selected: true},
+	}); err != nil {
+		t.Fatalf("upsert calendar: %v", err)
+	}
+
+	todoPath := filepath.Join(t.TempDir(), "todo.txt")
+	v1 := "(B) 2026-12-20 buy macbook @shops due:2026-12-20\n" +
+		"(A) build honeypot +sec\n"
+	if err := os.WriteFile(todoPath, []byte(v1), 0o600); err != nil {
+		t.Fatalf("write v1: %v", err)
+	}
+	n, err := cache.SyncTodoFile(ctx, todoPath, "primary", time.UTC)
+	if err != nil || n != 2 {
+		t.Fatalf("SyncTodoFile v1 = (%d, %v), want (2, nil)", n, err)
+	}
+	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	evs, err := cache.Events(ctx, day, day.AddDate(0, 0, 1))
+	if err != nil || len(evs) != 1 || evs[0].Summary != "buy macbook" ||
+		evs[0].Location != "shops" || evs[0].Priority != model.PriorityMed {
+		t.Fatalf("scheduled due task = %+v err=%v", evs, err)
+	}
+	backlog, err := cache.UnscheduledEvents(ctx, false)
+	if err != nil || len(backlog) != 1 || backlog[0].Summary != "build honeypot" {
+		t.Fatalf("backlog = %+v err=%v", backlog, err)
+	}
+
+	v2 := "x 2026-12-20 2026-12-20 build honeypot +sec\n" +
+		"(C) read book +study\n"
+	if err := os.WriteFile(todoPath, []byte(v2), 0o600); err != nil {
+		t.Fatalf("write v2: %v", err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(todoPath, future, future)
+
+	n2, err := cache.SyncTodoFile(ctx, todoPath, "primary", time.UTC)
+	if err != nil || n2 != 2 {
+		t.Fatalf("SyncTodoFile v2 = (%d, %v), want (2, nil)", n2, err)
+	}
+	evsAfter, err := cache.Events(ctx, day, day.AddDate(0, 0, 1))
+	if err != nil || len(evsAfter) != 0 {
+		t.Fatalf("expected removed due task gone, got %+v err=%v", evsAfter, err)
+	}
+	openAfter, err := cache.UnscheduledEvents(ctx, false)
+	if err != nil || len(openAfter) != 1 || openAfter[0].Summary != "read book" {
+		t.Fatalf("open after v2 = %+v err=%v", openAfter, err)
+	}
+}

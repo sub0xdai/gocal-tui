@@ -236,7 +236,7 @@ func TestAgendaJSONMarkdownAndNextEvent(t *testing.T) {
 		t.Fatalf("writeAgendaJSON: %v", err)
 	}
 	if !strings.Contains(jsonBuf.String(), `"summary": "Design Review"`) ||
-		!strings.Contains(jsonBuf.String(), `"priority": "P1"`) {
+		!strings.Contains(jsonBuf.String(), `"priority": "A"`) {
 		t.Fatalf("unexpected JSON:\n%s", jsonBuf.String())
 	}
 
@@ -305,7 +305,7 @@ func TestShowDeleteOpenAndTodoCLI(t *testing.T) {
 	id := evs[0].ID
 
 	md := run("show", id, "--markdown")
-	if !strings.Contains(md, "summary: Sync call") || !strings.Contains(md, "priority: P1") {
+	if !strings.Contains(md, "summary: Sync call") || !strings.Contains(md, "priority: A") {
 		t.Fatalf("unexpected show --markdown:\n%s", md)
 	}
 

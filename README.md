@@ -96,13 +96,17 @@ gocal next --json
 
 # Quick-add (with date/time -> calendar; without -> Backlog), inspect, edit, complete, open, or delete
 gocal quick "Lunch with Alex tomorrow at 12:30 @Cafe p1 #work // bring slides"
+gocal quick "Standup every monday 9am @Zoom #work"
+gocal quick "Pay rent monthly until 2027-06-01"
 gocal quick "Build a honeypot p1 #sec"
+gocal quick --calendar zettelkasten --local --session --tag zk --tag zkt "Ship parser"
 gocal backlog --markdown
 gocal show <item-id> --markdown
 gocal edit <item-id>
 gocal done <item-id>
 gocal open <item-id> --print
 gocal delete <item-id>
+gocal delete <item-id> --series
 ```
 
 Supported date arguments for `agenda`: `today`, `tomorrow`, `+Nd` (e.g. `+14d`), `YYYY-MM-DD`, and `RFC3339`.
@@ -129,13 +133,16 @@ Launching `gocal` opens immediately from the local SQLite database and runs a no
 | `x` | Toggle completed on any item (scheduled or Backlog) |
 | `s` / `Tab` | Toggle Backlog pane in `1 DAY` view / switch focus between Calendar and Backlog |
 | `b` | In Backlog pane: schedule item onto the calendar in place |
-| `d` | Delete selected event (`y` to confirm) |
+| `d` | Delete selected event (`y` to confirm; on recurring items: `o`/`y` for occurrence, `s` for entire series) |
 | `T` | Select color theme (`terminal`, `koda`, `brutalist`, `catppuccin`, `gruvbox`, `tokyo-night`, `nord`, `rose-pine`, `solarized-light`) |
 | `r` | Force background sync |
 | `?` | Open plain-English help guide |
 | `q` / `Ctrl+c` | Quit |
 
-Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it. Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides` (or omit the date/time to add to `BACKLOG`). Press `Ctrl+E` inside the edit composer — or `E` directly — to open the full YAML+Markdown document in Neovim. Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
+Adding (`a`) and editing (`e`) use a single-line natural-language composer docked at the bottom so your calendar stays visible above it.
+Example: `Lunch tomorrow 12:30-13:30 @Cafe p1 #work // bring slides` or `Standup every mon,wed,fri 9am until 2027-06-01` (omit the date/time to add to `BACKLOG`).
+Press `Ctrl+E` inside the edit composer - or `E` directly - to open the full YAML+Markdown document in Neovim.
+Create, edit, and delete update the local cache optimistically and roll back with an error in the status bar if the API call fails.
 
 ## Neovim Integration
 

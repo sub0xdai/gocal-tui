@@ -15,15 +15,69 @@ Works 100% locally out of the box backed by SQLite, compiles to a single zero-CG
 ### Month View
 ![Month View](docs/screenshots/month.png)
 
-## Build
+## Install
+
+### Quick install (Linux & macOS)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sub0xdai/gocal-tui/master/install.sh | bash
+```
+
+Installs the prebuilt `gocal` binary to `~/.local/bin` (override with `GOCAL_INSTALL_DIR=/usr/local/bin` or pin a release with `GOCAL_VERSION=v0.1.0`).
+
+### Arch Linux (AUR)
+
+```sh
+yay -S gocal-tui-bin
+# or
+paru -S gocal-tui-bin
+```
+
+### Build from source
 
 Requires Go 1.23+.
+
+```sh
+go install github.com/sub0xdai/gocal-tui/cmd/gocal@latest
+```
+
+Or build locally:
 
 ```sh
 go build -o bin/gocal ./cmd/gocal
 ```
 
-For distribution builds with embedded Google Desktop OAuth credentials (so end users do not need a `credentials.json` file):
+## Optional: Google Calendar Sync
+
+`gocal` works out of the box as a standalone local calendar with zero setup.
+Prebuilt release binaries include embedded Desktop OAuth credentials, so connecting Google Calendar is a single command:
+
+```sh
+gocal auth
+gocal auth --email you@example.com
+gocal auth --no-browser
+```
+
+This uses OAuth2 loopback + PKCE (`S256`) with `prompt=select_account consent`, opens Google Sign-In in your browser (with a fallback URL printed to the terminal), and saves the token to `~/.config/gocal-tui/token.json` (`0600`).
+Refreshed tokens are written back automatically.
+
+<details>
+<summary>Using your own Google Cloud OAuth credentials (optional)</summary>
+
+If you built from source or prefer your own OAuth client:
+
+1. Open the Google Cloud Console and enable the **Google Calendar API**.
+2. Go to **APIs & Services -> Credentials -> Create Credentials -> OAuth client ID**.
+3. Choose **Desktop app** and download the JSON file.
+4. Import the downloaded file and sign in:
+
+```sh
+gocal auth --credentials ~/Downloads/client_secret_*.json
+```
+
+Or save it to `~/.config/gocal-tui/credentials.json` (or set `GOCAL_CREDENTIALS_PATH`) - runtime credentials always override embedded credentials.
+
+For custom distribution builds with embedded credentials:
 
 ```sh
 go build -ldflags \
@@ -32,36 +86,7 @@ go build -ldflags \
   -o bin/gocal ./cmd/gocal
 ```
 
-If `~/.config/gocal-tui/credentials.json` (or `GOCAL_CREDENTIALS_PATH`) is present at runtime, it overrides the embedded credentials.
-
-Optionally install it to your `PATH`:
-
-```sh
-go install ./cmd/gocal
-```
-
-## Optional: Google Calendar Sync
-
-`gocal` works out of the box as a standalone local calendar with zero setup. To connect Google Calendar sync:
-
-1. Open the Google Cloud Console and enable the **Google Calendar API**.
-2. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**.
-3. Choose **Desktop app** and download the JSON file.
-4. Import the downloaded file and sign in (opens Google Sign-In in your browser automatically):
-
-```sh
-gocal auth --credentials ~/Downloads/client_secret_*.json
-```
-
-Or save it manually to `~/.config/gocal-tui/credentials.json` (or set `GOCAL_CREDENTIALS_PATH`) and run:
-
-```sh
-gocal auth
-gocal auth --email you@example.com
-gocal auth --no-browser
-```
-
-This uses OAuth2 loopback + PKCE (`S256`) with `prompt=select_account consent`, opens Google Sign-In in your default browser (with a fallback URL printed to the terminal), and saves the token to `~/.config/gocal-tui/token.json` (`0600`). Refreshed tokens are written back automatically. If `credentials.json` is present and you haven't signed in yet, running `gocal` or `gocal sync` kicks straight into Google Sign-In.
+</details>
 
 ## CLI Usage
 

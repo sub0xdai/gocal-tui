@@ -1,0 +1,64 @@
+version: 2
+
+project_name: gocal
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: gocal
+    main: ./cmd/gocal
+    binary: gocal
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/sub0xdai/gocal-tui/internal/auth.defaultClientID={{ .Env.GOCAL_CLIENT_ID }}
+      - -X github.com/sub0xdai/gocal-tui/internal/auth.defaultClientSecret={{ .Env.GOCAL_CLIENT_SECRET }}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "gocal_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+aurs:
+  - name: gocal-tui-bin
+    homepage: https://github.com/sub0xdai/gocal-tui
+    description: Fast local-first terminal calendar and task CLI with optional Google Calendar sync
+    maintainers:
+      - "sub0xdai <sub0xdai@proton.me>"
+    license: MIT
+    private_key: "{{ .Env.AUR_KEY }}"
+    git_url: "ssh://aur@aur.archlinux.org/gocal-tui-bin.git"
+    skip_upload: "{{ if not .Env.AUR_KEY }}true{{ else }}false{{ end }}"
+    provides:
+      - gocal
+      - gocal-tui
+    conflicts:
+      - gocal-tui
+    package: |-
+      install -Dm755 "./gocal" "${pkgdir}/usr/bin/gocal"
+      install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/gocal-tui-bin/LICENSE"

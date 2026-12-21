@@ -211,7 +211,6 @@
         <div class="bar">
           <div class="tabs" role="tablist" aria-label="Install method">
             <button class="tab active" data-cmd="curl" type="button">curl</button>
-            <button class="tab" data-cmd="aur" type="button">aur</button>
             <button class="tab" data-cmd="go" type="button">go</button>
           </div>
           <button class="copy" id="copy-btn" type="button">copy</button>
@@ -248,7 +247,6 @@
     const base = "https://raw.githubusercontent.com/sub0xdai/gocal-tui/master";
     const cmds = {
       curl: "curl -fsSL " + base + "/install.sh | bash",
-      aur: "yay -S gocal-tui-bin",
       go: "go install github.com/sub0xdai/gocal-tui/cmd/gocal@latest"
     };
     const shots = {

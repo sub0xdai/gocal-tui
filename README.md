@@ -25,14 +25,6 @@ curl -fsSL https://raw.githubusercontent.com/sub0xdai/gocal-tui/master/install.s
 
 Installs the prebuilt `gocal` binary to `~/.local/bin` (override with `GOCAL_INSTALL_DIR=/usr/local/bin` or pin a release with `GOCAL_VERSION=v0.1.0`).
 
-### Arch Linux (AUR)
-
-```sh
-yay -S gocal-tui-bin
-# or
-paru -S gocal-tui-bin
-```
-
 ### Build from source
 
 Requires Go 1.23+.

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy - gocal-tui</title>
+  <link rel="icon" type="image/png" href="./logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  >
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --border: #242424;
+      --fg: #eaeaea;
+      --muted: #8a8a8a;
+      --dim: #5c5c5c;
+      --mono: "JetBrains Mono", "Berkeley Mono", "Iosevka",
+        ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--mono);
+      font-size: 14px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--fg);
+      text-decoration: underline;
+      text-decoration-color: var(--dim);
+      text-underline-offset: 4px;
+    }
+
+    a:hover { text-decoration-color: var(--fg); }
+
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .brand strong { font-size: 16px; font-weight: 600; }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-size: 12px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 28px 0 10px;
+    }
+
+    p, li {
+      color: var(--fg);
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    ul {
+      padding-left: 20px;
+      margin-bottom: 12px;
+    }
+
+    code {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 12px;
+    }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="./">
+        <img src="./logo.png" alt="gocal-tui logo">
+        <strong>gocal-tui</strong>
+      </a>
+      <a href="./">&larr; home</a>
+    </header>
+
+    <h1>Privacy Policy</h1>
+    <p>
+      gocal-tui is a local-first terminal calendar application that runs entirely on your
+      own device.
+    </p>
+
+    <h2>Google Calendar Data Access</h2>
+    <p>
+      When you optionally connect Google Calendar via <code>gocal auth</code>, gocal-tui
+      requests access to <code>https://www.googleapis.com/auth/calendar</code> solely to
+      read, create, update, and delete your calendar events.
+    </p>
+
+    <h2>Local Storage</h2>
+    <ul>
+      <li>
+        OAuth tokens are stored locally at <code>~/.config/gocal-tui/token.json</code>
+        with <code>0600</code> file permissions.
+      </li>
+      <li>
+        Calendar and task data is cached locally in SQLite at
+        <code>~/.local/share/gocal-tui/cache.db</code>.
+      </li>
+    </ul>
+
+    <h2>No Backend Servers or Telemetry</h2>
+    <p>
+      gocal-tui does not operate any backend servers, does not collect analytics or
+      telemetry, and never shares your data or credentials with the author or any third
+      party other than Google's official Calendar API.
+    </p>
+
+    <h2>Revoking Access</h2>
+    <p>
+      You can revoke access at any time in your
+      <a href="https://myaccount.google.com/permissions">Google Account permissions</a>
+      and delete <code>~/.config/gocal-tui/token.json</code> and
+      <code>~/.local/share/gocal-tui/cache.db</code>.
+    </p>
+
+    <h2>Contact</h2>
+    <p>
+      Questions or concerns can be reported at
+      <a href="https://github.com/sub0xdai/gocal-tui/issues">
+        github.com/sub0xdai/gocal-tui/issues
+      </a>.
+    </p>
+
+    <footer>
+      <a href="./">gocal-tui</a> &middot; MIT License
+    </footer>
+  </div>
+</body>
+</html>

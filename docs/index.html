@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gocal-tui - local-first terminal calendar</title>
+  <meta
+    name="description"
+    content="Fast, local-first terminal calendar and task CLI with optional Google Calendar sync."
+  >
+  <link rel="icon" type="image/png" href="./logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  >
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111111;
+      --border: #242424;
+      --border-strong: #3a3a3a;
+      --fg: #eaeaea;
+      --muted: #8a8a8a;
+      --dim: #5c5c5c;
+      --mono: "JetBrains Mono", "Berkeley Mono", "Iosevka",
+        ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--mono);
+      font-size: 14px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--fg);
+      text-decoration: underline;
+      text-decoration-color: var(--dim);
+      text-underline-offset: 4px;
+    }
+
+    a:hover { text-decoration-color: var(--fg); }
+
+    .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    nav {
+      display: flex;
+      gap: 18px;
+      font-size: 12px;
+    }
+
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    nav a:hover { color: var(--fg); }
+
+    .lead {
+      margin: 32px 0 28px;
+      font-size: 15px;
+      color: var(--fg);
+      max-width: 64ch;
+    }
+
+    .lead em {
+      font-style: normal;
+      color: var(--muted);
+    }
+
+    section {
+      margin-top: 36px;
+    }
+
+    h2 {
+      font-size: 12px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .prompt { color: var(--dim); user-select: none; }
+    .comment { color: var(--dim); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 14px 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .card p {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .shots {
+      display: grid;
+      gap: 14px;
+    }
+
+    .shot {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .shot figcaption {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    footer {
+      margin-top: 56px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .foot-links {
+      display: flex;
+      gap: 18px;
+    }
+
+    @media (max-width: 640px) {
+      header { flex-direction: column; align-items: flex-start; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img src="./logo.png" alt="gocal-tui logo">
+        <div>
+          <h1>gocal-tui</h1>
+          <span>local-first terminal calendar &amp; task cli</span>
+        </div>
+      </div>
+      <nav>
+        <a href="https://github.com/sub0xdai/gocal-tui">github</a>
+        <a href="https://github.com/sub0xdai/gocal-tui/releases">releases</a>
+        <a href="./privacy.html">privacy</a>
+      </nav>
+    </header>
+
+    <p class="lead">
+      A fast, keyboard-driven calendar and task manager that stays in your terminal.
+      <em>Backed by local SQLite, single Go binary, optional two-way Google Calendar sync.</em>
+    </p>
+
+    <section>
+      <h2>Install</h2>
+      <pre><span class="comment"># linux &amp; macos</span>
+<span class="prompt">$ </span>curl -fsSL https://raw.githubusercontent.com/sub0xdai/gocal-tui/master/install.sh | bash
+
+<span class="comment"># arch linux (aur)</span>
+<span class="prompt">$ </span>yay -S gocal-tui-bin
+
+<span class="comment"># optional google calendar sync</span>
+<span class="prompt">$ </span>gocal auth</pre>
+    </section>
+
+    <section>
+      <h2>Quick Add</h2>
+      <pre><span class="prompt">$ </span>gocal quick "Standup every mon,wed,fri 9am @Zoom #work"
+<span class="prompt">$ </span>gocal quick "Pay rent monthly until 2027-06-01"
+<span class="prompt">$ </span>gocal quick "Ship release p1 #dev"
+<span class="prompt">$ </span>gocal agenda today --offline</pre>
+    </section>
+
+    <section>
+      <h2>Capabilities</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Local-first SQLite</h3>
+          <p>Opens instantly offline. Changes queue locally and sync when connected.</p>
+        </div>
+        <div class="card">
+          <h3>Plain-English NLP</h3>
+          <p>Dates, ranges, recurring RRULEs, priorities, tags, locations, and notes.</p>
+        </div>
+        <div class="card">
+          <h3>Google Calendar Sync</h3>
+          <p>Incremental two-way sync via OAuth2 PKCE, with occurrence or series delete.</p>
+        </div>
+        <div class="card">
+          <h3>Neovim &amp; Obsidian</h3>
+          <p>Edit events as Markdown in $NVIM and keep local work sessions off shared calendars.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Interface</h2>
+      <div class="shots">
+        <figure class="shot">
+          <img src="./screenshots/agenda.png" alt="gocal-tui agenda view">
+          <figcaption>agenda view + detail pane</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="./screenshots/week.png" alt="gocal-tui week view">
+          <figcaption>week grid + inline natural-language composer</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <footer>
+      <span>MIT License &middot; sub0xdai</span>
+      <div class="foot-links">
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="https://github.com/sub0xdai/gocal-tui/blob/master/LICENSE">Terms / License</a>
+        <a href="https://github.com/sub0xdai/gocal-tui">Source</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

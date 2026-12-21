@@ -16,10 +16,11 @@ var (
 )
 
 type Result struct {
-	Event          model.Event
-	DateExplicit   bool
-	TimeExplicit   bool
-	AllDayExplicit bool
+	Event              model.Event
+	DateExplicit       bool
+	TimeExplicit       bool
+	AllDayExplicit     bool
+	RecurrenceExplicit bool
 }
 
 type token struct {
@@ -62,9 +63,14 @@ func ParseWithDefaultDate(
 	priority := extractPriority(tokens)
 	allDay := extractAllDay(tokens)
 	dur := extractDuration(tokens)
+	recurrence, recDay, hasRecDay := extractRecurrence(tokens, baseDay, loc)
 	day, hasDate := extractDate(tokens, baseDay, loc)
 	if !hasDate {
-		day = fallbackDay
+		if hasRecDay {
+			day = recDay
+		} else {
+			day = fallbackDay
+		}
 	}
 	tags := extractTags(tokens)
 	startClock, endClock, hasTime, hasEnd := extractTime(tokens)
@@ -76,17 +82,18 @@ func ParseWithDefaultDate(
 	}
 
 	ev, err := buildEvent(
-		title, location, description, priority, tags,
+		title, location, description, priority, tags, recurrence,
 		day, startClock, endClock, dur, allDay, hasTime, hasEnd, loc,
 	)
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{
-		Event:          ev,
-		DateExplicit:   hasDate,
-		TimeExplicit:   hasTime && !allDay,
-		AllDayExplicit: allDay,
+		Event:              ev,
+		DateExplicit:       hasDate,
+		TimeExplicit:       hasTime && !allDay,
+		AllDayExplicit:     allDay,
+		RecurrenceExplicit: len(recurrence) > 0,
 	}, nil
 }
 
@@ -95,7 +102,7 @@ func ParseItem(raw string, now, defaultDay time.Time, loc *time.Location) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	if !res.DateExplicit && !res.TimeExplicit && !res.AllDayExplicit {
+	if !res.DateExplicit && !res.TimeExplicit && !res.AllDayExplicit && !res.RecurrenceExplicit {
 		res.Event.Kind = model.Unscheduled
 		res.Event.Start = time.Time{}
 		res.Event.End = time.Time{}
@@ -120,6 +127,9 @@ func Format(ev model.Event, loc *time.Location) string {
 			end := ev.End.In(loc)
 			parts = append(parts, start.Format("15:04")+"-"+end.Format("15:04"))
 		}
+	}
+	if rec := FormatRecurrence(ev.Recurrence); rec != "" {
+		parts = append(parts, rec)
 	}
 	if location := strings.TrimSpace(ev.Location); location != "" {
 		if strings.ContainsAny(location, " \t") {
@@ -156,7 +166,7 @@ func splitDescription(s string) (string, string) {
 func buildEvent(
 	title, location, description string,
 	priority model.Priority,
-	tags []string,
+	tags, recurrence []string,
 	day time.Time,
 	startClock, endClock clockTime,
 	dur time.Duration,
@@ -169,6 +179,7 @@ func buildEvent(
 		Description: description,
 		Priority:    priority,
 		Tags:        tags,
+		Recurrence:  recurrence,
 		Status:      model.Confirmed,
 	}
 	if allDay || !hasTime {
@@ -278,7 +289,8 @@ func isLocationStop(t token) bool {
 	}
 	switch t.lower {
 	case "today", "tod", "tomorrow", "tom", "tmrw", "yesterday",
-		"next", "this", "in", "on", "at", "from", "to", "for", "all", "all-day":
+		"next", "this", "in", "on", "at", "from", "to", "for", "all", "all-day",
+		"every", "daily", "weekly", "monthly", "yearly", "annually", "weekdays", "until":
 		return true
 	}
 	if _, ok := weekdayNames[t.lower]; ok {

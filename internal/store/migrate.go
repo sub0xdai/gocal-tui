@@ -7,6 +7,7 @@ var migrations = []string{
 	schemaV2,
 	schemaV3,
 	schemaV4,
+	schemaV5,
 }
 
 const schemaV1 = `
@@ -114,6 +115,10 @@ CREATE TABLE meta (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL DEFAULT ''
 );
+`
+
+const schemaV5 = `
+ALTER TABLE events ADD COLUMN recurrence TEXT NOT NULL DEFAULT '';
 `
 
 func (s *Store) migrate() error {

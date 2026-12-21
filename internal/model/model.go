@@ -79,6 +79,21 @@ type Event struct {
 	Organizer   string
 	ETag        string
 	RecurringID string
+	Recurrence  []string
+}
+
+func (e Event) IsRecurring() bool {
+	return e.RecurringID != "" || len(e.Recurrence) > 0
+}
+
+func (e Event) SeriesID() string {
+	if e.RecurringID != "" {
+		return e.RecurringID
+	}
+	if len(e.Recurrence) > 0 {
+		return e.ID
+	}
+	return ""
 }
 
 type EventPage struct {

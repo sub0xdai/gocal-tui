@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/sub0xdai/gocal-tui/internal/model"
+	"github.com/sub0xdai/gocal-tui/internal/nlp"
 )
 
 type backlogRailState struct {
@@ -295,6 +296,14 @@ func renderEventDetailPane(ev *model.Event, st styles, width, height int) string
 	}
 	if ev.Organizer != "" {
 		f := detailField("ORG ", ev.Organizer, innerW, st.detailLabel, st.detailValue)
+		lines = append(lines, f)
+	}
+	if ev.IsRecurring() {
+		recLabel := nlp.FormatRecurrence(ev.Recurrence)
+		if recLabel == "" {
+			recLabel = "Recurring series"
+		}
+		f := detailField("REPT", recLabel, innerW, st.detailLabel, st.hintDate)
 		lines = append(lines, f)
 	}
 	if ev.CalendarID == model.CalendarZettelkasten {

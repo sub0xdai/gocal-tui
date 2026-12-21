@@ -429,3 +429,75 @@ func TestZettelkastenSessionLocalOnlyCLI(t *testing.T) {
 		t.Fatalf("expected 0 pending ops after local-only delete, got %d err=%v", len(ops), err)
 	}
 }
+
+func TestRecurringQuickAndDeleteSeriesCLI(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "cfg"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "data"))
+	t.Setenv("GOCAL_CREDENTIALS_PATH", filepath.Join(tmp, "missing-creds.json"))
+	t.Setenv("GOCAL_TASKS_FILE", filepath.Join(tmp, "todo.txt"))
+
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		cmd := newRootCmd()
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("gocal %v: %v (%s)", args, err, out.String())
+		}
+		return out.String()
+	}
+
+	run("quick", "Standup every monday 9am @Zoom")
+	rawJSON := run("agenda", "today", "+14d", "--offline", "--json")
+	var evs []agendaJSONEvent
+	if err := json.Unmarshal([]byte(rawJSON), &evs); err != nil || len(evs) != 1 {
+		t.Fatalf("agenda json len=%d err=%v raw=%s", len(evs), err, rawJSON)
+	}
+	if len(evs[0].Recurrence) != 1 || evs[0].Recurrence[0] != "RRULE:FREQ=WEEKLY;BYDAY=MO" {
+		t.Fatalf("unexpected recurrence: %v", evs[0].Recurrence)
+	}
+
+	_, cache, err := openStore()
+	if err != nil {
+		t.Fatalf("openStore: %v", err)
+	}
+	base := time.Now().Add(time.Hour)
+	err = cache.UpsertEvents(context.Background(), []model.Event{
+		{
+			CalendarID:  "primary",
+			ID:          "cara_1",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       base,
+			End:         base.Add(time.Hour),
+			Status:      model.Confirmed,
+		},
+		{
+			CalendarID:  "primary",
+			ID:          "cara_2",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       base.AddDate(0, 0, 7),
+			End:         base.AddDate(0, 0, 7).Add(time.Hour),
+			Status:      model.Confirmed,
+		},
+	})
+	_ = cache.Close()
+	if err != nil {
+		t.Fatalf("seed recurring events: %v", err)
+	}
+
+	delOut := run("delete", "cara_1", "--series")
+	if !strings.Contains(delOut, "deleted (local): Zoom with Cara") {
+		t.Fatalf("unexpected delete --series output: %q", delOut)
+	}
+	afterJSON := run("agenda", "today", "+14d", "--offline", "--json")
+	if strings.Contains(afterJSON, "Zoom with Cara") {
+		t.Fatalf("expected all Cara instances purged, got:\n%s", afterJSON)
+	}
+}

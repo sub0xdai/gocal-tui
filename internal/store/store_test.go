@@ -596,3 +596,64 @@ func TestSyncTodoFileUpdatesAndSchedulesDue(t *testing.T) {
 		t.Fatalf("open after v2 = %+v err=%v", openAfter, err)
 	}
 }
+
+func TestDeleteMasterPurgesRecurringInstancesAndRecurrenceRoundTrip(t *testing.T) {
+	cache := openTestStore(t)
+	ctx := context.Background()
+	if err := cache.UpsertCalendars(ctx, []model.Calendar{
+		{ID: "primary", Summary: "Primary", Primary: true, Selected: true},
+	}); err != nil {
+		t.Fatalf("upsert calendar: %v", err)
+	}
+	base := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	evs := []model.Event{
+		{
+			CalendarID:  "primary",
+			ID:          "cara_20261221",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       base,
+			End:         base.Add(time.Hour),
+			Status:      model.Confirmed,
+		},
+		{
+			CalendarID:  "primary",
+			ID:          "cara_20261228",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       base.AddDate(0, 0, 7),
+			End:         base.AddDate(0, 0, 7).Add(time.Hour),
+			Status:      model.Confirmed,
+		},
+		{
+			CalendarID: "primary",
+			ID:         "standup",
+			Summary:    "Standup",
+			Kind:       model.Timed,
+			Start:      base,
+			End:        base.Add(30 * time.Minute),
+			Status:     model.Confirmed,
+			Recurrence: []string{"RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"},
+		},
+	}
+	if err := cache.UpsertEvents(ctx, evs); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	got, err := cache.Event(ctx, "primary", "standup")
+	if err != nil || len(got.Recurrence) != 1 ||
+		got.Recurrence[0] != "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR" {
+		t.Fatalf("recurrence round-trip = %+v err=%v", got.Recurrence, err)
+	}
+	if err := cache.DeleteEvent(ctx, "primary", "cara"); err != nil {
+		t.Fatalf("delete master: %v", err)
+	}
+	remaining, err := cache.Events(ctx, base.AddDate(0, 0, -1), base.AddDate(0, 0, 30))
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	if len(remaining) != 1 || remaining[0].ID != "standup" {
+		t.Fatalf("expected only standup left after series delete, got %+v", remaining)
+	}
+}

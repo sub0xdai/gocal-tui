@@ -52,6 +52,9 @@ func Encode(ev model.Event, loc *time.Location) string {
 	fmt.Fprintf(&b, "location: %s\n", singleLine(ev.Location))
 	fmt.Fprintf(&b, "priority: %s\n", ev.Priority.Label())
 	fmt.Fprintf(&b, "tags: %s\n", strings.Join(ev.Tags, ", "))
+	if len(ev.Recurrence) > 0 {
+		fmt.Fprintf(&b, "recurrence: %s\n", strings.Join(ev.Recurrence, " | "))
+	}
 	b.WriteString("---\n")
 	body := strings.TrimRight(ev.Description, "\r\n")
 	if body != "" {
@@ -95,8 +98,26 @@ func Decode(prev model.Event, raw string, loc *time.Location) (model.Event, erro
 	out.Location = strings.TrimSpace(fields["location"])
 	out.Priority = prio
 	out.Tags = parseTags(fields["tags"])
+	out.Recurrence = parseRecurrence(fields["recurrence"])
 	out.Description = body
 	return out, nil
+}
+
+func parseRecurrence(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, "|")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func EqualEditable(a, b model.Event) bool {
@@ -108,7 +129,8 @@ func EqualEditable(a, b model.Event) bool {
 		a.Start.Equal(b.Start) &&
 		a.End.Equal(b.End) &&
 		a.Priority == b.Priority &&
-		slices.Equal(a.Tags, b.Tags)
+		slices.Equal(a.Tags, b.Tags) &&
+		slices.Equal(a.Recurrence, b.Recurrence)
 }
 
 func splitFrontmatter(raw string) (map[string]string, string, error) {

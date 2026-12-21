@@ -168,6 +168,13 @@ func renderFloatingModal(m modalState, now, defaultDay time.Time, st styles, wid
 		body := []string{
 			st.detailValue.Render(truncateRunes(prompt, innerW)),
 		}
+		if m.target.IsRecurring() {
+			return renderFloatingBox(
+				"DELETE RECURRING ITEM",
+				"[o/y] this occurrence · [s] entire series · [n/esc] cancel",
+				body, st, boxW,
+			)
+		}
 		return renderFloatingBox("DELETE ITEM", "[y] confirm · [n/esc] cancel", body, st, boxW)
 	}
 	return ""
@@ -275,6 +282,9 @@ func renderNLPPreviewLine(raw string, now, defaultDay time.Time, st styles, inne
 		parts = append(parts, badge)
 	}
 	parts = append(parts, st.detailValue.Render(ev.Summary))
+	if rec := nlp.FormatRecurrence(ev.Recurrence); rec != "" {
+		parts = append(parts, st.hintDate.Render("↻ "+rec))
+	}
 	if ev.Location != "" {
 		parts = append(parts, st.hintLoc.Render("@"+ev.Location))
 	}
@@ -373,6 +383,7 @@ func renderHelpModal(st styles, width, height int) string {
 		"",
 		st.detailLabel.Render("HOW TO TYPE EVENTS (PLAIN ENGLISH)"),
 		row("Date/Time", "today, tomorrow, next fri, Dec 15, 2pm, 9-11am, for 45m"),
+		row("Repeat", "daily, weekly, every mon, every 2 weeks, until 2027-03-01"),
 		row("Place", `@Cafe  or  @"Blue Bottle"`),
 		row("Priority", "(A) high, (B) medium, (C) low  (p1/p2/p3 also work)"),
 		row("Tags", "+work  #work  #personal  +errands"),

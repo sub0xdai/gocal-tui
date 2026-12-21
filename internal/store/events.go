@@ -16,7 +16,7 @@ SELECT
 	e.calendar_id, e.id, e.summary, e.description, e.location,
 	e.kind, e.start_at, e.end_at, e.status,
 	e.priority, e.tags, e.done,
-	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id
+	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id, e.recurrence
 FROM events e
 JOIN calendars c ON c.id = e.calendar_id
 WHERE c.is_selected = 1
@@ -32,7 +32,7 @@ SELECT
 	e.calendar_id, e.id, e.summary, e.description, e.location,
 	e.kind, e.start_at, e.end_at, e.status,
 	e.priority, e.tags, e.done,
-	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id
+	e.html_link, e.meeting_link, e.organizer, e.etag, e.recurring_id, e.recurrence
 FROM events e
 JOIN calendars c ON c.id = e.calendar_id
 WHERE c.is_selected = 1
@@ -50,7 +50,7 @@ SELECT
 	calendar_id, id, summary, description, location,
 	kind, start_at, end_at, status,
 	priority, tags, done,
-	html_link, meeting_link, organizer, etag, recurring_id
+	html_link, meeting_link, organizer, etag, recurring_id, recurrence
 FROM events
 WHERE calendar_id = ? AND id = ?
 `
@@ -60,7 +60,7 @@ SELECT
 	calendar_id, id, summary, description, location,
 	kind, start_at, end_at, status,
 	priority, tags, done,
-	html_link, meeting_link, organizer, etag, recurring_id
+	html_link, meeting_link, organizer, etag, recurring_id, recurrence
 FROM events
 WHERE id = ?
 LIMIT 2
@@ -71,8 +71,8 @@ INSERT INTO events (
 	calendar_id, id, summary, description, location,
 	kind, start_at, end_at, status,
 	priority, tags, done,
-	html_link, meeting_link, organizer, etag, recurring_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	html_link, meeting_link, organizer, etag, recurring_id, recurrence
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(calendar_id, id) DO UPDATE SET
 	summary = excluded.summary,
 	description = excluded.description,
@@ -87,12 +87,13 @@ ON CONFLICT(calendar_id, id) DO UPDATE SET
 	meeting_link = excluded.meeting_link,
 	organizer = excluded.organizer,
 	etag = excluded.etag,
-	recurring_id = excluded.recurring_id
+	recurring_id = excluded.recurring_id,
+	recurrence = excluded.recurrence
 `
 
 const setEventDoneSQL = `UPDATE events SET done = ? WHERE calendar_id = ? AND id = ?`
 
-const deleteEventSQL = `DELETE FROM events WHERE calendar_id = ? AND id = ?`
+const deleteEventSQL = `DELETE FROM events WHERE calendar_id = ? AND (id = ? OR recurring_id = ?)`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -100,7 +101,7 @@ type rowScanner interface {
 
 func scanEvent(scanner rowScanner) (model.Event, error) {
 	var ev model.Event
-	var kind, status, rawTags string
+	var kind, status, rawTags, rawRecurrence string
 	var startAt, endAt int64
 	var priority, done int
 	err := scanner.Scan(
@@ -121,6 +122,7 @@ func scanEvent(scanner rowScanner) (model.Event, error) {
 		&ev.Organizer,
 		&ev.ETag,
 		&ev.RecurringID,
+		&rawRecurrence,
 	)
 	if err != nil {
 		return model.Event{}, err
@@ -129,12 +131,43 @@ func scanEvent(scanner rowScanner) (model.Event, error) {
 	ev.Status = model.Status(status)
 	ev.Priority = model.Priority(priority)
 	ev.Tags = splitTags(rawTags)
+	ev.Recurrence = splitRecurrence(rawRecurrence)
 	ev.Done = done != 0
 	if ev.Kind != model.Unscheduled {
 		ev.Start = time.Unix(startAt, 0).UTC()
 		ev.End = time.Unix(endAt, 0).UTC()
 	}
 	return ev, nil
+}
+
+func splitRecurrence(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, "\n")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func joinRecurrence(rules []string) string {
+	if len(rules) == 0 {
+		return ""
+	}
+	clean := make([]string, 0, len(rules))
+	for _, r := range rules {
+		if s := strings.TrimSpace(r); s != "" {
+			clean = append(clean, s)
+		}
+	}
+	return strings.Join(clean, "\n")
 }
 
 func splitTags(raw string) []string {
@@ -294,6 +327,7 @@ func (s *Store) UpsertEvents(ctx context.Context, events []model.Event) error {
 			ev.Organizer,
 			ev.ETag,
 			ev.RecurringID,
+			joinRecurrence(ev.Recurrence),
 		)
 		if err != nil {
 			return fmt.Errorf("upsert event %s/%s: %w", ev.CalendarID, ev.ID, err)
@@ -322,7 +356,7 @@ func (s *Store) SetEventDone(ctx context.Context, calendarID, eventID string, do
 }
 
 func (s *Store) DeleteEvent(ctx context.Context, calendarID, eventID string) error {
-	if _, err := s.db.ExecContext(ctx, deleteEventSQL, calendarID, eventID); err != nil {
+	if _, err := s.db.ExecContext(ctx, deleteEventSQL, calendarID, eventID, eventID); err != nil {
 		return fmt.Errorf("delete event %s/%s: %w", calendarID, eventID, err)
 	}
 	return nil

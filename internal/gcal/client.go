@@ -200,6 +200,7 @@ func toModelEvent(
 		MeetingLink: extractMeetingLink(item),
 		ETag:        item.Etag,
 		RecurringID: item.RecurringEventId,
+		Recurrence:  append([]string(nil), item.Recurrence...),
 	}
 	if item.Organizer != nil {
 		ev.Organizer = item.Organizer.Email
@@ -258,6 +259,9 @@ func toCalendarEvent(event model.Event) (*calendar.Event, error) {
 		Summary:     event.Summary,
 		Description: event.Description,
 		Location:    event.Location,
+	}
+	if len(event.Recurrence) > 0 {
+		out.Recurrence = append([]string(nil), event.Recurrence...)
 	}
 	if props := buildExtendedProps(event); props != nil {
 		out.ExtendedProperties = props

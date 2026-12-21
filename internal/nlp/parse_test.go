@@ -296,3 +296,65 @@ func TestParseWithDefaultDate(t *testing.T) {
 		t.Fatalf("explicit tomorrow Start = %v, want %v", rel.Event.Start, wantRel)
 	}
 }
+
+func TestParseAndFormatRecurrence(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 12, 10, 11, 0, 0, 0, loc)
+
+	cases := []struct {
+		input    string
+		wantRule string
+		wantFmt  string
+		wantSum  string
+	}{
+		{
+			input:    "Standup every monday 9am @Zoom",
+			wantRule: "RRULE:FREQ=WEEKLY;BYDAY=MO",
+			wantFmt:  "every mon",
+			wantSum:  "Standup",
+		},
+		{
+			input:    "Gym every mon,wed,fri 7am",
+			wantRule: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+			wantFmt:  "every mon,wed,fri",
+			wantSum:  "Gym",
+		},
+		{
+			input:    "Pay rent monthly until 2027-06-01",
+			wantRule: "RRULE:FREQ=MONTHLY;UNTIL=20270601T235959Z",
+			wantFmt:  "monthly until 2027-06-01",
+			wantSum:  "Pay rent",
+		},
+		{
+			input:    "Sprint retro every 2 weeks 3pm",
+			wantRule: "RRULE:FREQ=WEEKLY;INTERVAL=2",
+			wantFmt:  "every 2 weeks",
+			wantSum:  "Sprint retro",
+		},
+		{
+			input:    "Journal daily 8am",
+			wantRule: "RRULE:FREQ=DAILY",
+			wantFmt:  "daily",
+			wantSum:  "Journal",
+		},
+	}
+
+	for _, tc := range cases {
+		res, err := ParseItem(tc.input, now, now, loc)
+		if err != nil {
+			t.Fatalf("ParseItem(%q): %v", tc.input, err)
+		}
+		if res.Event.Kind == model.Unscheduled {
+			t.Fatalf("ParseItem(%q) should be scheduled, got Unscheduled", tc.input)
+		}
+		if res.Event.Summary != tc.wantSum {
+			t.Fatalf("ParseItem(%q) summary = %q, want %q", tc.input, res.Event.Summary, tc.wantSum)
+		}
+		if len(res.Event.Recurrence) != 1 || res.Event.Recurrence[0] != tc.wantRule {
+			t.Fatalf("ParseItem(%q) recurrence = %v, want [%s]", tc.input, res.Event.Recurrence, tc.wantRule)
+		}
+		if gotFmt := FormatRecurrence(res.Event.Recurrence); gotFmt != tc.wantFmt {
+			t.Fatalf("FormatRecurrence(%v) = %q, want %q", res.Event.Recurrence, gotFmt, tc.wantFmt)
+		}
+	}
+}

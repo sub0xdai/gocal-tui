@@ -103,7 +103,11 @@ func (f *fakeCache) SetEventDone(ctx context.Context, calendarID, eventID string
 }
 
 func (f *fakeCache) DeleteEvent(ctx context.Context, calendarID, eventID string) error {
-	delete(f.events, calendarID+"/"+eventID)
+	for k, ev := range f.events {
+		if ev.CalendarID == calendarID && (ev.ID == eventID || ev.RecurringID == eventID) {
+			delete(f.events, k)
+		}
+	}
 	return nil
 }
 
@@ -1189,5 +1193,66 @@ func TestInitialViewDateHostNvimAndWatchReload(t *testing.T) {
 	)
 	if !errors.Is(err, ErrHostNvimClosed) {
 		t.Fatalf("expected ErrHostNvimClosed when server socket missing, got %v", err)
+	}
+}
+
+func TestDeleteRecurringSeriesInTUI(t *testing.T) {
+	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.Local)
+	evs := []model.Event{
+		{
+			CalendarID:  "primary",
+			ID:          "cara_1",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       now.Add(time.Hour),
+			End:         now.Add(2 * time.Hour),
+			Status:      model.Confirmed,
+		},
+		{
+			CalendarID:  "primary",
+			ID:          "cara_2",
+			RecurringID: "cara",
+			Summary:     "Zoom with Cara",
+			Kind:        model.Timed,
+			Start:       now.AddDate(0, 0, 7).Add(time.Hour),
+			End:         now.AddDate(0, 0, 7).Add(2 * time.Hour),
+			Status:      model.Confirmed,
+		},
+	}
+	cals := []model.Calendar{{ID: "primary", Summary: "Primary", Primary: true, Selected: true}}
+	cache := newFakeCache(cals, evs)
+	var deleted []string
+	writer := &fakeWriter{
+		deleteFn: func(_ context.Context, calID, evID string) error {
+			deleted = append(deleted, calID+"/"+evID)
+			return nil
+		},
+	}
+	app := newApp(
+		context.Background(),
+		cache,
+		nil,
+		writer,
+		func() time.Time { return now },
+		Options{},
+	)
+
+	m, _ := app.Update(keyPress("d"))
+	app = m.(*App)
+	if app.modal.kind != modalDelete {
+		t.Fatalf("expected modalDelete, got %v", app.modal.kind)
+	}
+	m, cmd := app.Update(keyPress("s"))
+	app = m.(*App)
+	if cmd == nil {
+		t.Fatal("expected deleteCmd for series")
+	}
+	_ = cmd()
+	if len(deleted) != 1 || deleted[0] != "primary/cara" {
+		t.Fatalf("expected master series deleted, got %v", deleted)
+	}
+	if len(cache.events) != 0 {
+		t.Fatalf("expected all recurring instances purged from cache, got %d", len(cache.events))
 	}
 }

@@ -753,6 +753,8 @@ type agendaJSONEvent struct {
 	HTMLLink    string   `json:"html_link,omitempty"`
 	Priority    string   `json:"priority,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
+	RecurringID string   `json:"recurring_id,omitempty"`
+	Recurrence  []string `json:"recurrence,omitempty"`
 	Description string   `json:"description,omitempty"`
 }
 
@@ -776,6 +778,8 @@ func toAgendaJSONEvent(ev model.Event, loc *time.Location) agendaJSONEvent {
 		HTMLLink:    ev.HTMLLink,
 		Priority:    ev.Priority.Label(),
 		Tags:        ev.Tags,
+		RecurringID: ev.RecurringID,
+		Recurrence:  ev.Recurrence,
 		Description: ev.Description,
 	}
 }

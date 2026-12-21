@@ -16,6 +16,7 @@ import (
 	"github.com/sub0xdai/gocal-tui/internal/config"
 	"github.com/sub0xdai/gocal-tui/internal/eventdoc"
 	"github.com/sub0xdai/gocal-tui/internal/model"
+	"github.com/sub0xdai/gocal-tui/internal/nlp"
 	"github.com/sub0xdai/gocal-tui/internal/store"
 	"github.com/sub0xdai/gocal-tui/internal/tui"
 )
@@ -74,7 +75,16 @@ func writeBacklogText(w io.Writer, items []model.Event) error {
 	}
 	for _, ev := range items {
 		box := "[ ]"
-		if ev.CalendarID == model.CalendarZettelkasten {
+		if ev.IsRecurring() {
+		recLabel := nlp.FormatRecurrence(ev.Recurrence)
+		if recLabel == "" {
+			recLabel = "recurring series"
+		}
+		if _, err := fmt.Fprintf(w, "  repeat:   %s\n", recLabel); err != nil {
+			return err
+		}
+	}
+	if ev.CalendarID == model.CalendarZettelkasten {
 		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
 			return err
 		}
@@ -100,7 +110,16 @@ func writeBacklogMarkdown(w io.Writer, items []model.Event) error {
 	}
 	for _, ev := range items {
 		box := "[ ]"
-		if ev.CalendarID == model.CalendarZettelkasten {
+		if ev.IsRecurring() {
+		recLabel := nlp.FormatRecurrence(ev.Recurrence)
+		if recLabel == "" {
+			recLabel = "recurring series"
+		}
+		if _, err := fmt.Fprintf(w, "  repeat:   %s\n", recLabel); err != nil {
+			return err
+		}
+	}
+	if ev.CalendarID == model.CalendarZettelkasten {
 		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
 			return err
 		}
@@ -168,6 +187,15 @@ func writeEventDetail(w io.Writer, ev model.Event, loc *time.Location) error {
 	}
 	if _, err := fmt.Fprintf(w, "  when:     %s\n", when); err != nil {
 		return err
+	}
+	if ev.IsRecurring() {
+		recLabel := nlp.FormatRecurrence(ev.Recurrence)
+		if recLabel == "" {
+			recLabel = "recurring series"
+		}
+		if _, err := fmt.Fprintf(w, "  repeat:   %s\n", recLabel); err != nil {
+			return err
+		}
 	}
 	if ev.CalendarID == model.CalendarZettelkasten {
 		if _, err := fmt.Fprintln(w, "  source:   Zettelkasten (local)"); err != nil {
@@ -364,6 +392,7 @@ func newDoneCmd() *cobra.Command {
 
 func newDeleteCmd() *cobra.Command {
 	var calendarID string
+	var series bool
 	cmd := &cobra.Command{
 		Use:   "delete <item-id>",
 		Short: "delete an item from local cache and Google Calendar",
@@ -378,10 +407,14 @@ func newDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if series && ev.RecurringID != "" {
+				ev.ID = ev.RecurringID
+			}
 			return deleteEventCLI(cmd.Context(), cmd.OutOrStdout(), paths, cache, ev, time.Now())
 		},
 	}
 	cmd.Flags().StringVar(&calendarID, "calendar", "", "calendar ID (optional if item ID is unique)")
+	cmd.Flags().BoolVar(&series, "series", false, "delete the entire recurring series")
 	return cmd
 }
 

@@ -193,6 +193,7 @@ func insertTodoEventsTx(ctx context.Context, tx *sql.Tx, events []model.Event) e
 			string(ev.Kind), startUnix, endUnix, string(ev.Status),
 			int(ev.Priority), joinTags(ev.Tags), doneInt,
 			ev.HTMLLink, ev.MeetingLink, ev.Organizer, ev.ETag, ev.RecurringID,
+			joinRecurrence(ev.Recurrence),
 		)
 		if err != nil {
 			return fmt.Errorf("insert todo %s: %w", ev.ID, err)

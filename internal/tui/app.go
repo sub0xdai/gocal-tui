@@ -705,8 +705,11 @@ func (a *App) handleModalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if a.modal.kind == modalDelete {
-		if key == "y" {
-			return a.submitDelete()
+		if key == "y" || key == "o" {
+			return a.submitDelete(false)
+		}
+		if key == "s" && a.modal.target.IsRecurring() {
+			return a.submitDelete(true)
 		}
 		if key == "n" {
 			a.modal = modalState{}
@@ -930,6 +933,7 @@ func (a *App) submitEdit() (tea.Model, tea.Cmd) {
 	updated.Description = res.Event.Description
 	updated.Priority = res.Event.Priority
 	updated.Tags = res.Event.Tags
+	updated.Recurrence = res.Event.Recurrence
 	a.modal = modalState{}
 	return a.applyEventUpdate(prev, updated)
 }
@@ -1024,21 +1028,25 @@ func (a *App) applyEventUpdate(prev, updated model.Event) (tea.Model, tea.Cmd) {
 	return a, a.patchCmd(prev, updated)
 }
 
-func (a *App) submitDelete() (tea.Model, tea.Cmd) {
+func (a *App) submitDelete(series bool) (tea.Model, tea.Cmd) {
 	prev := a.modal.target
 	a.modal = modalState{}
+	target := prev
+	if series && prev.RecurringID != "" {
+		target.ID = prev.RecurringID
+	}
 
 	if a.cache != nil {
-		if err := a.cache.DeleteEvent(a.ctx, prev.CalendarID, prev.ID); err != nil {
+		if err := a.cache.DeleteEvent(a.ctx, target.CalendarID, target.ID); err != nil {
 			a.errMsg = err.Error()
 			return a, nil
 		}
-		if prev.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(prev.CalendarID) {
+		if target.Kind == model.Unscheduled || model.IsLocalOnlyCalendar(target.CalendarID) {
 			a.reloadFromCache()
 			return a, nil
 		}
-		if a.writer == nil || strings.HasPrefix(prev.ID, "local-") {
-			if err := a.enqueueLocalOp(model.OpDelete, prev); err != nil {
+		if a.writer == nil || strings.HasPrefix(target.ID, "local-") {
+			if err := a.enqueueLocalOp(model.OpDelete, target); err != nil {
 				a.errMsg = err.Error()
 				return a, nil
 			}
@@ -1047,13 +1055,17 @@ func (a *App) submitDelete() (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
-	if prev.Kind == model.Unscheduled ||
-		model.IsLocalOnlyCalendar(prev.CalendarID) ||
+	if target.Kind == model.Unscheduled ||
+		model.IsLocalOnlyCalendar(target.CalendarID) ||
 		a.writer == nil {
 		return a, nil
 	}
-	a.statusMsg = "deleting..."
-	return a, a.deleteCmd(prev)
+	if series {
+		a.statusMsg = "deleting series..."
+	} else {
+		a.statusMsg = "deleting..."
+	}
+	return a, a.deleteCmd(target)
 }
 
 func (a *App) ensureLocalCalendar(calendarID string) error {
@@ -1297,6 +1309,10 @@ func (a *App) handleInsertDone(m insertDoneMsg) (tea.Model, tea.Cmd) {
 		}
 		a.reloadFromCache()
 	}
+	if len(m.event.Recurrence) > 0 && a.syncer != nil {
+		a.syncing = true
+		return a, a.syncCmd()
+	}
 	return a, nil
 }
 
@@ -1317,6 +1333,10 @@ func (a *App) handlePatchDone(m patchDoneMsg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.reloadFromCache()
+	}
+	if len(m.event.Recurrence) > 0 && a.syncer != nil {
+		a.syncing = true
+		return a, a.syncCmd()
 	}
 	return a, nil
 }

@@ -6,7 +6,7 @@
   <title>gocal-tui — Calendar &amp; tasks in your terminal</title>
   <meta
     name="description"
-    content="Local-first SQLite terminal calendar and CLI in Go with plain-English quick add, Neovim integration, and optional Google Calendar sync."
+    content="Local-first SQLite terminal calendar and CLI in Go with optional Google sync."
   >
   <link rel="icon" type="image/png" href="./logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -222,23 +222,33 @@
           <div class="code-list">
             <div class="code-item">
               <span class="code-label">Schedule an event in plain English</span>
-              <pre class="code-block"><code>gocal quick "Lunch with Alex tomorrow 12:30 @Cafe p1 #work"</code></pre>
+              <div class="code-block">
+                <code>gocal quick "Lunch with Alex tomorrow 12:30 @Cafe p1 #work"</code>
+              </div>
             </div>
             <div class="code-item">
               <span class="code-label">Add a recurring event</span>
-              <pre class="code-block"><code>gocal quick "Standup every mon,wed,fri 9am @Zoom #work"</code></pre>
+              <div class="code-block">
+                <code>gocal quick "Standup every mon,wed,fri 9am @Zoom #work"</code>
+              </div>
             </div>
             <div class="code-item">
               <span class="code-label">Print today's agenda as Markdown or JSON</span>
-              <pre class="code-block"><code>gocal agenda today --format markdown</code></pre>
+              <div class="code-block">
+                <code>gocal agenda today --format markdown</code>
+              </div>
             </div>
             <div class="code-item">
               <span class="code-label">Statusline snippet for tmux or lualine</span>
-              <pre class="code-block"><code>gocal next --short</code></pre>
+              <div class="code-block">
+                <code>gocal next --short</code>
+              </div>
             </div>
             <div class="code-item">
               <span class="code-label">Optional Google Calendar sign-in and sync</span>
-              <pre class="code-block"><code>gocal auth &amp;&amp; gocal sync</code></pre>
+              <div class="code-block">
+                <code>gocal auth &amp;&amp; gocal sync</code>
+              </div>
             </div>
           </div>
         </div>
@@ -297,7 +307,7 @@
         <span>gocal-tui &middot; MIT License</span>
         <a
           class="badge-link"
-          href="https://alternativeto.net/software/gocal-tui/about/?utm_source=badge&amp;utm_medium=referral"
+          href="https://alternativeto.net/software/gocal-tui/about/?utm_source=badge"
           target="_blank"
           rel="noopener noreferrer"
         >

@@ -454,84 +454,9 @@ a:hover {
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
 }
 
-.stage-caption {
-  padding: var(--spacing-sm) var(--spacing-md);
-  border-top: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  background-color: var(--color-surface-secondary);
-  color: var(--color-foreground-secondary);
-  font-size: var(--typography-footnote-size);
-  line-height: var(--typography-footnote-lh);
-}
-
 .section-band {
-  padding-block: var(--spacing-2xl);
+  padding-block: var(--spacing-xl);
   border-top: var(--stroke-hairline) solid var(--color-stroke-subtle);
-}
-
-@media (min-width: 840px) {
-  .section-band {
-    padding-block: var(--spacing-3xl);
-  }
-}
-
-.section-header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-xl);
-  max-width: var(--grid-max-width-reading);
-}
-
-.section-title {
-  font-size: var(--typography-title1-size);
-  line-height: var(--typography-title1-lh);
-  font-weight: var(--typography-title1-weight);
-  color: var(--color-foreground-primary);
-}
-
-.section-subtitle {
-  font-size: var(--typography-body-size);
-  line-height: var(--typography-body-lh);
-  color: var(--color-foreground-secondary);
-}
-
-.feature-card {
-  grid-column: span 4;
-  background-color: var(--color-surface-primary);
-  border: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-raised);
-  padding: var(--spacing-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-@media (min-width: 600px) {
-  .feature-card {
-    grid-column: span 4;
-    padding: var(--spacing-lg);
-  }
-}
-
-@media (min-width: 840px) {
-  .feature-card {
-    grid-column: span 6;
-  }
-}
-
-@media (min-width: 1200px) {
-  .feature-card {
-    grid-column: span 6;
-  }
-}
-
-.card-kicker {
-  font-family: var(--typography-family-mono);
-  font-size: var(--typography-caption-size);
-  line-height: var(--typography-caption-lh);
-  color: var(--color-brand-foreground);
-  text-transform: uppercase;
 }
 
 .card-title {
@@ -539,12 +464,6 @@ a:hover {
   line-height: var(--typography-headline-lh);
   font-weight: var(--typography-headline-weight);
   color: var(--color-foreground-primary);
-}
-
-.card-body {
-  font-size: var(--typography-callout-size);
-  line-height: var(--typography-callout-lh);
-  color: var(--color-foreground-secondary);
 }
 
 .pane-primary {
@@ -579,25 +498,13 @@ a:hover {
   padding: var(--spacing-md);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-sm);
 }
 
 @media (min-width: 600px) {
   .code-list {
     padding: var(--spacing-lg);
   }
-}
-
-.code-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.code-label {
-  font-size: var(--typography-footnote-size);
-  line-height: var(--typography-footnote-lh);
-  color: var(--color-foreground-secondary);
 }
 
 .code-block {

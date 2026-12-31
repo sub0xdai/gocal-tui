@@ -115,34 +115,27 @@
 
   function initStagePanel() {
     const imgEl = document.getElementById("shot-img");
-    const capEl = document.getElementById("shot-caption");
     if (!imgEl) {
       return;
     }
     const shots = {
       agenda: {
         src: "./screenshots/agenda.png",
-        alt: "gocal-tui Day agenda view showing upcoming events and details pane",
-        caption: "1 DAY — Agenda list with details pane and optional Backlog rail."
+        alt: "gocal-tui Day view"
       },
       week: {
         src: "./screenshots/week.png",
-        alt: "gocal-tui Week view with docked natural-language quick-add composer",
-        caption: "2 WEEK — Seven-day column layout with inline plain-English composer."
+        alt: "gocal-tui Week view"
       },
       month: {
         src: "./screenshots/month.png",
-        alt: "gocal-tui Month grid view showing monthly calendar layout",
-        caption: "3 MONTH — Full month grid with day drill-down and keyboard navigation."
+        alt: "gocal-tui Month view"
       }
     };
     wireTablist("[data-shot]", (tab) => {
       const entry = shots[tab.dataset.shot] || shots.agenda;
       imgEl.src = entry.src;
       imgEl.alt = entry.alt;
-      if (capEl) {
-        capEl.textContent = entry.caption;
-      }
     });
   }
 

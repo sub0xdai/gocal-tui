@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>gocal-tui — Calendar &amp; tasks in your terminal</title>
+  <title>gocal-tui</title>
   <meta
     name="description"
-    content="Local-first SQLite terminal calendar and CLI in Go with optional Google sync."
+    content="Local-first terminal calendar and CLI in Go with optional Google Calendar sync."
   >
   <link rel="icon" type="image/png" href="./logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="./site.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <a class="skip-link" href="#main-content">Skip to content</a>
 
   <header class="site-header">
     <div class="page-shell header-inner">
@@ -29,10 +29,9 @@
       </a>
       <div class="header-actions">
         <nav class="top-nav" aria-label="Primary">
-          <a class="nav-link" href="#features">Features</a>
-          <a class="nav-link" href="#cli">CLI &amp; Keys</a>
-          <a class="nav-link" href="./privacy.html">Privacy</a>
           <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui">GitHub</a>
+          <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui/releases">Releases</a>
+          <a class="nav-link" href="./privacy.html">Privacy</a>
         </nav>
         <button
           class="btn btn-secondary"
@@ -48,12 +47,10 @@
   <main id="main-content" class="page-shell">
     <section class="hero-section grid-expressive" aria-labelledby="hero-heading">
       <div class="hero-copy">
-        <span class="pill-badge">Go single binary &middot; Local SQLite &middot; MIT</span>
+        <span class="pill-badge">Go &middot; SQLite &middot; Neovim &middot; MIT</span>
         <h1 class="hero-title" id="hero-heading">Calendar &amp; tasks in your terminal.</h1>
         <p class="hero-lead">
-          Standalone local-first calendar, backlog, and CLI backed by SQLite.
-          Add events in plain English, edit notes in Neovim, and sync with Google
-          Calendar only when you choose.
+          Local-first SQLite. Plain-English quick add. Optional Google Calendar sync.
         </p>
 
         <div class="panel-card">
@@ -97,11 +94,11 @@
           <a
             class="btn btn-primary"
             href="https://github.com/sub0xdai/gocal-tui/releases"
-          >Download Release</a>
+          >Releases</a>
           <a
             class="btn btn-secondary"
             href="https://github.com/sub0xdai/gocal-tui"
-          >Browse Source</a>
+          >GitHub</a>
         </div>
       </div>
 
@@ -152,103 +149,36 @@
               class="stage-img"
               id="shot-img"
               src="./screenshots/agenda.png"
-              alt="gocal-tui Day agenda view showing upcoming events and details pane"
+              alt="gocal-tui Day view"
             >
           </div>
-          <p class="stage-caption" id="shot-caption">
-            1 DAY — Agenda list with details pane and optional Backlog rail.
-          </p>
         </div>
       </div>
     </section>
 
-    <section class="section-band" id="features" aria-labelledby="features-heading">
-      <div class="section-header">
-        <h2 class="section-title" id="features-heading">Built for keyboard workflows</h2>
-        <p class="section-subtitle">
-          Fast startup, predictable local storage, and zero cloud lock-in.
-        </p>
-      </div>
-      <div class="grid-expressive">
-        <article class="feature-card">
-          <span class="card-kicker">01 &middot; Offline</span>
-          <h3 class="card-title">Local-first SQLite</h3>
-          <p class="card-body">
-            Opens immediately from a WAL-mode SQLite database. Edits made offline
-            queue locally and flush automatically on the next sync.
-          </p>
-        </article>
-        <article class="feature-card">
-          <span class="card-kicker">02 &middot; Input</span>
-          <h3 class="card-title">Plain-English quick add</h3>
-          <p class="card-body">
-            Type dates, ranges, recurrence rules, locations, priorities, and tags in
-            one line. Omit a date to save straight to the Backlog rail.
-          </p>
-        </article>
-        <article class="feature-card">
-          <span class="card-kicker">03 &middot; Editor</span>
-          <h3 class="card-title">Native Neovim handoff</h3>
-          <p class="card-body">
-            Ships with a zero-dependency Neovim plugin. Press E inside a Neovim
-            terminal to edit any item as YAML and Markdown in your host editor.
-          </p>
-        </article>
-        <article class="feature-card">
-          <span class="card-kicker">04 &middot; Sync</span>
-          <h3 class="card-title">Optional Google Calendar</h3>
-          <p class="card-body">
-            Connect with a single gocal auth command using OAuth2 loopback and PKCE.
-            No backend servers, no analytics, and 0600 local tokens.
-          </p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section-band" id="cli" aria-labelledby="cli-heading">
-      <div class="section-header">
-        <h2 class="section-title" id="cli-heading">CLI &amp; Keybindings</h2>
-        <p class="section-subtitle">
-          Script your schedule from the shell or drive the interactive TUI without
-          touching a mouse.
-        </p>
-      </div>
+    <section class="section-band" id="cli" aria-label="CLI and keybindings">
       <div class="grid-productive">
         <div class="pane-primary panel-card">
           <div class="panel-bar">
-            <span class="card-title">Common CLI commands</span>
+            <span class="card-title">CLI</span>
             <span class="panel-meta">shell</span>
           </div>
           <div class="code-list">
-            <div class="code-item">
-              <span class="code-label">Schedule an event in plain English</span>
-              <div class="code-block">
-                <code>gocal quick "Lunch with Alex tomorrow 12:30 @Cafe p1 #work"</code>
-              </div>
+            <div class="code-block">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code>gocal quick "Lunch tomorrow 12:30 @Cafe p1 #work"</code>
             </div>
-            <div class="code-item">
-              <span class="code-label">Add a recurring event</span>
-              <div class="code-block">
-                <code>gocal quick "Standup every mon,wed,fri 9am @Zoom #work"</code>
-              </div>
+            <div class="code-block">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code>gocal agenda today --format markdown</code>
             </div>
-            <div class="code-item">
-              <span class="code-label">Print today's agenda as Markdown or JSON</span>
-              <div class="code-block">
-                <code>gocal agenda today --format markdown</code>
-              </div>
+            <div class="code-block">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code>gocal next --short</code>
             </div>
-            <div class="code-item">
-              <span class="code-label">Statusline snippet for tmux or lualine</span>
-              <div class="code-block">
-                <code>gocal next --short</code>
-              </div>
-            </div>
-            <div class="code-item">
-              <span class="code-label">Optional Google Calendar sign-in and sync</span>
-              <div class="code-block">
-                <code>gocal auth &amp;&amp; gocal sync</code>
-              </div>
+            <div class="code-block">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code>gocal auth &amp;&amp; gocal sync</code>
             </div>
           </div>
         </div>
@@ -264,35 +194,27 @@
             <tbody>
               <tr>
                 <td class="key-cell">1 / 2 / 3</td>
-                <td>Switch Day, Week, and Month views</td>
+                <td>Day / Week / Month</td>
               </tr>
               <tr>
                 <td class="key-cell">h j k l</td>
-                <td>Navigate days and events</td>
+                <td>Navigate</td>
               </tr>
               <tr>
                 <td class="key-cell">a / e</td>
-                <td>Quick-add or edit inline</td>
+                <td>Quick add / edit</td>
               </tr>
               <tr>
                 <td class="key-cell">E</td>
-                <td>Edit item in Neovim / $EDITOR</td>
+                <td>Edit in Neovim</td>
               </tr>
               <tr>
-                <td class="key-cell">x</td>
-                <td>Toggle item completed</td>
-              </tr>
-              <tr>
-                <td class="key-cell">s / Tab</td>
-                <td>Toggle or focus Backlog rail</td>
-              </tr>
-              <tr>
-                <td class="key-cell">/</td>
-                <td>Filter by text, #tag, or p1-p3</td>
+                <td class="key-cell">x / s</td>
+                <td>Done / Backlog</td>
               </tr>
               <tr>
                 <td class="key-cell">T / r</td>
-                <td>Switch theme or sync now</td>
+                <td>Theme / Sync</td>
               </tr>
             </tbody>
           </table>
@@ -304,7 +226,7 @@
   <footer class="site-footer">
     <div class="page-shell footer-inner">
       <div class="footer-meta">
-        <span>gocal-tui &middot; MIT License</span>
+        <span>gocal-tui &middot; MIT</span>
         <a
           class="badge-link"
           href="https://alternativeto.net/software/gocal-tui/about/?utm_source=badge"
@@ -321,7 +243,7 @@
         </a>
       </div>
       <div class="footer-links">
-        <a class="footer-link" href="./privacy.html">Privacy Policy</a>
+        <a class="footer-link" href="./privacy.html">Privacy</a>
         <a class="footer-link" href="mailto:support@gocal.dev">support@gocal.dev</a>
         <a
           class="footer-link"
@@ -334,9 +256,9 @@
 
   <nav class="bottom-nav" aria-label="Mobile navigation">
     <a class="bottom-nav-link" href="./" aria-current="page">Home</a>
-    <a class="bottom-nav-link" href="#features">Features</a>
     <a class="bottom-nav-link" href="#cli">CLI</a>
     <a class="bottom-nav-link" href="./privacy.html">Privacy</a>
+    <a class="bottom-nav-link" href="https://github.com/sub0xdai/gocal-tui">GitHub</a>
   </nav>
 
   <script src="./site.js"></script>

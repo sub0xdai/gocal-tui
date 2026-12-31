@@ -415,12 +415,6 @@
     }
   }
 
-  .hero-prompt {
-    color: var(--color-prompt-accent);
-    margin-right: var(--spacing-sm);
-    user-select: none;
-  }
-
   .hero-cursor {
     display: inline-block;
     color: var(--color-prompt-accent);

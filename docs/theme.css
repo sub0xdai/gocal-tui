@@ -81,6 +81,7 @@
     --elevation-floating: 0 0 2px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.14);
     --elevation-overlay: 0 0 2px rgba(0, 0, 0, 0.12), 0 8px 16px rgba(0, 0, 0, 0.14);
     --elevation-drawer: 0 0 8px rgba(0, 0, 0, 0.12), 0 14px 28px rgba(0, 0, 0, 0.14);
+    --elevation-card: var(--elevation-flat);
 
     --target-min: 2.75rem;
     --target-gap: var(--spacing-sm);
@@ -142,32 +143,34 @@
   }
 
   [data-theme="light"] {
-    --color-surface-canvas: #ffffff;
+    --elevation-card: var(--elevation-raised);
+
+    --color-surface-canvas: #efefef;
     --color-surface-primary: #ffffff;
-    --color-surface-secondary: #f4f4f4;
+    --color-surface-secondary: #e5e5e5;
     --color-surface-elevated: #ffffff;
-    --color-surface-hover: #e8e8e8;
-    --color-surface-selected: #ebebeb;
+    --color-surface-hover: #dcdcdc;
+    --color-surface-selected: #e0e0e0;
     --color-surface-terminal: #121212;
     --color-surface-overlay: rgba(16, 16, 16, 0.48);
 
-    --color-foreground-primary: #161616;
-    --color-foreground-secondary: #525252;
-    --color-foreground-muted: #666666;
-    --color-foreground-disabled: #8d8d8d;
+    --color-foreground-primary: #121212;
+    --color-foreground-secondary: #424242;
+    --color-foreground-muted: #555555;
+    --color-foreground-disabled: #808080;
     --color-foreground-on-brand: #ffffff;
 
-    --color-brand-default: #161616;
-    --color-brand-hover: #2c2c2c;
+    --color-brand-default: #121212;
+    --color-brand-hover: #2a2a2a;
     --color-brand-active: #000000;
-    --color-brand-subtle: #f4f4f4;
-    --color-brand-foreground: #161616;
-    --color-prompt-accent: #8f6a00;
+    --color-brand-subtle: #e5e5e5;
+    --color-brand-foreground: #121212;
+    --color-prompt-accent: #755400;
 
-    --color-stroke-subtle: #e0e0e0;
-    --color-stroke-default: #737373;
-    --color-stroke-strong: #393939;
-    --color-stroke-focus: #161616;
+    --color-stroke-subtle: #c6c6c6;
+    --color-stroke-default: #595959;
+    --color-stroke-strong: #262626;
+    --color-stroke-focus: #121212;
 
     --color-status-success-surface: #defbe6;
     --color-status-success-foreground: #198038;

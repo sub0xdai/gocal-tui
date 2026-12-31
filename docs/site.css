@@ -192,7 +192,7 @@
   }
 
   .site-header {
-    background-color: var(--color-surface-canvas);
+    background-color: var(--color-surface-primary);
     border-bottom: var(--stroke-hairline) solid var(--color-stroke-subtle);
   }
 
@@ -361,7 +361,7 @@
   }
 
   .btn-secondary {
-    background-color: transparent;
+    background-color: var(--color-surface-primary);
     border: var(--stroke-hairline) solid var(--color-stroke-default);
     color: var(--color-foreground-primary);
   }
@@ -389,7 +389,8 @@
     gap: var(--spacing-sm);
     align-self: flex-start;
     padding: var(--spacing-xs) var(--spacing-sm);
-    background-color: var(--color-surface-secondary);
+    background-color: var(--color-surface-primary);
+    border: var(--stroke-hairline) solid var(--color-stroke-subtle);
     border-left: var(--stroke-indicator) solid var(--color-prompt-accent);
     color: var(--color-foreground-secondary);
     font-family: var(--typography-family-mono);
@@ -455,7 +456,7 @@
     background-color: var(--color-surface-primary);
     border: var(--stroke-hairline) solid var(--color-stroke-subtle);
     border-radius: var(--radius-none);
-    box-shadow: var(--elevation-flat);
+    box-shadow: var(--elevation-card);
     overflow: hidden;
   }
 
@@ -593,7 +594,7 @@
     background-color: var(--color-surface-primary);
     border: var(--stroke-hairline) solid var(--color-stroke-subtle);
     border-radius: var(--radius-none);
-    box-shadow: var(--elevation-flat);
+    box-shadow: var(--elevation-card);
     overflow-x: auto;
   }
 
@@ -641,6 +642,7 @@
   }
 
   .site-footer {
+    background-color: var(--color-surface-primary);
     border-top: var(--stroke-hairline) solid var(--color-stroke-subtle);
     padding-block: var(--spacing-xl);
   }
@@ -737,7 +739,7 @@
     background-color: var(--color-surface-primary);
     border: var(--stroke-hairline) solid var(--color-stroke-subtle);
     border-radius: var(--radius-none);
-    box-shadow: var(--elevation-flat);
+    box-shadow: var(--elevation-card);
     padding: var(--spacing-md);
     display: flex;
     flex-direction: column;

@@ -11,9 +11,6 @@
     } catch (_) {
       return "dark";
     }
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-      return "light";
-    }
     return "dark";
   }
 

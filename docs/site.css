@@ -280,6 +280,7 @@ a:hover {
   display: grid;
   grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
   gap: var(--grid-gutter-productive);
+  align-items: start;
 }
 
 .span-full {
@@ -411,10 +412,17 @@ a:hover {
 }
 
 .panel-meta {
+  display: none;
   font-family: var(--typography-family-mono);
   font-size: var(--typography-caption-size);
   line-height: var(--typography-caption-lh);
   color: var(--color-foreground-muted);
+}
+
+@media (min-width: 600px) {
+  .panel-meta {
+    display: inline;
+  }
 }
 
 .cmd-box {

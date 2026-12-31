@@ -13,7 +13,7 @@ html {
 body {
   background-color: var(--color-surface-canvas);
   color: var(--color-foreground-primary);
-  font-family: var(--typography-family-sans);
+  font-family: var(--typography-family-mono);
   font-size: var(--typography-body-size);
   line-height: var(--typography-body-lh);
   font-weight: var(--typography-body-weight);
@@ -174,7 +174,7 @@ a:hover {
   background-color: var(--color-brand-subtle);
   color: var(--color-brand-foreground);
   font-weight: var(--typography-headline-weight);
-  border-bottom: var(--stroke-indicator) solid var(--color-brand-default);
+  border-bottom: var(--stroke-indicator) solid var(--color-brand-foreground);
 }
 
 .bottom-nav {
@@ -221,7 +221,7 @@ a:hover {
 .bottom-nav-link[aria-current="page"] {
   background-color: var(--color-brand-subtle);
   color: var(--color-brand-foreground);
-  border-bottom: var(--stroke-indicator) solid var(--color-brand-default);
+  border-bottom: var(--stroke-indicator) solid var(--color-brand-foreground);
 }
 
 .btn {
@@ -232,8 +232,8 @@ a:hover {
   min-height: var(--target-min);
   min-width: var(--target-min);
   padding: var(--spacing-sm) var(--spacing-md);
-  border-radius: var(--radius-sm);
-  font-family: var(--typography-family-sans);
+  border-radius: var(--radius-none);
+  font-family: var(--typography-family-mono);
   font-size: var(--typography-callout-size);
   line-height: var(--typography-callout-lh);
   font-weight: var(--typography-headline-weight);
@@ -324,7 +324,7 @@ a:hover {
   gap: var(--spacing-xs);
   align-self: flex-start;
   padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-none);
   background-color: var(--color-brand-subtle);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
   color: var(--color-brand-foreground);
@@ -357,8 +357,8 @@ a:hover {
 .panel-card {
   background-color: var(--color-surface-primary);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-raised);
+  border-radius: var(--radius-none);
+  box-shadow: var(--elevation-flat);
   overflow: hidden;
 }
 
@@ -389,7 +389,7 @@ a:hover {
   padding: var(--spacing-sm) var(--spacing-md);
   background-color: transparent;
   border: var(--stroke-hairline) solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-none);
   color: var(--color-foreground-secondary);
   font-family: var(--typography-family-mono);
   font-size: var(--typography-footnote-size);
@@ -406,7 +406,7 @@ a:hover {
 .tab-btn[aria-selected="true"] {
   background-color: var(--color-brand-subtle);
   border-color: var(--color-stroke-default);
-  border-bottom: var(--stroke-indicator) solid var(--color-brand-default);
+  border-bottom: var(--stroke-indicator) solid var(--color-brand-foreground);
   color: var(--color-brand-foreground);
   font-weight: var(--typography-headline-weight);
 }
@@ -450,7 +450,7 @@ a:hover {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-none);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
 }
 
@@ -511,7 +511,7 @@ a:hover {
   padding: var(--spacing-sm) var(--spacing-md);
   background-color: var(--color-surface-secondary);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-none);
   overflow-x: auto;
   white-space: nowrap;
   font-family: var(--typography-family-mono);
@@ -523,7 +523,7 @@ a:hover {
 .table-wrap {
   background-color: var(--color-surface-primary);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-none);
   box-shadow: var(--elevation-flat);
   overflow-x: auto;
 }
@@ -637,8 +637,8 @@ a:hover {
 .prose-card {
   background-color: var(--color-surface-primary);
   border: var(--stroke-hairline) solid var(--color-stroke-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-raised);
+  border-radius: var(--radius-none);
+  box-shadow: var(--elevation-flat);
   padding: var(--spacing-md);
   display: flex;
   flex-direction: column;

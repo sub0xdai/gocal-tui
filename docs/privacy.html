@@ -12,6 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  >
+  <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   >
@@ -19,12 +23,12 @@
   <link rel="stylesheet" href="./site.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <a class="skip-link" href="#main-content">Skip to content</a>
 
   <header class="site-header">
     <div class="page-shell header-inner">
       <a class="brand-link" href="./">
-        <img class="brand-mark" src="./logo.png" alt="" width="32" height="32">
+        <img class="brand-mark" src="./logo.png" alt="" width="28" height="28">
         <span>gocal-tui</span>
       </a>
       <div class="header-actions">
@@ -34,12 +38,36 @@
           <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui">GitHub</a>
         </nav>
         <button
-          class="btn btn-secondary"
+          class="btn btn-ghost"
           id="theme-toggle"
           type="button"
           aria-pressed="false"
           aria-label="Switch to light theme"
-        >Light</button>
+        >
+          <svg
+            class="icon icon-sun"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5" />
+            <path d="M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+          </svg>
+          <svg
+            class="icon icon-moon"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" />
+          </svg>
+          <span id="theme-label">Light</span>
+        </button>
       </div>
     </div>
   </header>
@@ -47,7 +75,7 @@
   <main id="main-content" class="reading-shell prose-main">
     <article class="prose-card">
       <header class="prose-section">
-        <span class="pill-badge">Local-first &middot; Zero telemetry</span>
+        <span class="kicker-line">Local-first &middot; Zero telemetry</span>
         <h1 class="hero-title">Privacy Policy</h1>
         <p class="prose-text">
           gocal-tui is a local-first terminal calendar application that runs entirely on
@@ -113,7 +141,7 @@
   <footer class="site-footer">
     <div class="page-shell footer-inner">
       <div class="footer-meta">
-        <span>gocal-tui &middot; MIT License</span>
+        <span>gocal-tui &middot; MIT</span>
       </div>
       <div class="footer-links">
         <a class="footer-link" href="./">Home</a>

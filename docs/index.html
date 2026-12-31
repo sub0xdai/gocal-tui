@@ -12,6 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  >
+  <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   >
@@ -24,7 +28,7 @@
   <header class="site-header">
     <div class="page-shell header-inner">
       <a class="brand-link" href="./" aria-current="page">
-        <img class="brand-mark" src="./logo.png" alt="" width="32" height="32">
+        <img class="brand-mark" src="./logo.png" alt="" width="28" height="28">
         <span>gocal-tui</span>
       </a>
       <div class="header-actions">
@@ -34,12 +38,36 @@
           <a class="nav-link" href="./privacy.html">Privacy</a>
         </nav>
         <button
-          class="btn btn-secondary"
+          class="btn btn-ghost"
           id="theme-toggle"
           type="button"
           aria-pressed="false"
           aria-label="Switch to light theme"
-        >Light</button>
+        >
+          <svg
+            class="icon icon-sun"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5" />
+            <path d="M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+          </svg>
+          <svg
+            class="icon icon-moon"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            aria-hidden="true"
+          >
+            <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" />
+          </svg>
+          <span id="theme-label">Light</span>
+        </button>
       </div>
     </div>
   </header>
@@ -47,7 +75,7 @@
   <main id="main-content" class="page-shell">
     <section class="hero-section grid-expressive" aria-labelledby="hero-heading">
       <div class="hero-copy">
-        <span class="pill-badge">Go &middot; SQLite &middot; Neovim &middot; MIT</span>
+        <span class="kicker-line">Go &middot; SQLite &middot; Neovim &middot; MIT</span>
         <h1 class="hero-title" id="hero-heading">Calendar &amp; tasks in your terminal.</h1>
         <p class="hero-lead">
           Local-first SQLite. Plain-English quick add. Optional Google Calendar sync.
@@ -77,7 +105,20 @@
                 tabindex="-1"
               >go</button>
             </div>
-            <button class="btn btn-secondary" id="copy-btn" type="button">Copy</button>
+            <button class="btn btn-ghost" id="copy-btn" type="button">
+              <svg
+                class="icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <rect x="5.5" y="5.5" width="8" height="8" />
+                <path d="M3.5 10.5H2.5V2.5h8v1" />
+              </svg>
+              <span id="copy-label">Copy</span>
+            </button>
           </div>
           <div
             class="cmd-box"
@@ -94,7 +135,19 @@
           <a
             class="btn btn-primary"
             href="https://github.com/sub0xdai/gocal-tui/releases"
-          >Releases</a>
+          >
+            <span>Releases</span>
+            <svg
+              class="icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M3 8h10M9 4l4 4-4 4" />
+            </svg>
+          </a>
           <a
             class="btn btn-secondary"
             href="https://github.com/sub0xdai/gocal-tui"
@@ -160,7 +213,7 @@
       <div class="grid-productive">
         <div class="pane-primary panel-card">
           <div class="panel-bar">
-            <span class="card-title">CLI</span>
+            <span class="panel-title">CLI</span>
             <span class="panel-meta">shell</span>
           </div>
           <div class="code-list">
@@ -234,8 +287,15 @@
           rel="noopener noreferrer"
         >
           <img
-            class="badge-img"
+            class="badge-img badge-dark"
             src="https://alternativeto.net/static/badges/badge-compact-dark.svg"
+            alt="gocal-tui on AlternativeTo"
+            width="114"
+            height="39"
+          >
+          <img
+            class="badge-img badge-light"
+            src="https://alternativeto.net/static/badges/badge-compact-light.svg"
             alt="gocal-tui on AlternativeTo"
             width="114"
             height="39"

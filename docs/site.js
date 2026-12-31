@@ -17,13 +17,16 @@
   function applyTheme(theme) {
     root.setAttribute("data-theme", theme);
     const btn = document.getElementById("theme-toggle");
+    const label = document.getElementById("theme-label");
     if (!btn) {
       return;
     }
     const isLight = theme === "light";
     btn.setAttribute("aria-pressed", String(isLight));
-    btn.textContent = isLight ? "Dark" : "Light";
     btn.setAttribute("aria-label", isLight ? "Switch to dark theme" : "Switch to light theme");
+    if (label) {
+      label.textContent = isLight ? "Dark" : "Light";
+    }
   }
 
   function initTheme() {
@@ -82,6 +85,7 @@
   function initInstallPanel() {
     const cmdEl = document.getElementById("cmd-text");
     const copyBtn = document.getElementById("copy-btn");
+    const copyLabel = document.getElementById("copy-label");
     const statusEl = document.getElementById("copy-status");
     if (!cmdEl || !copyBtn) {
       return;
@@ -102,12 +106,16 @@
         return;
       }
       navigator.clipboard.writeText(current).then(() => {
-        copyBtn.textContent = "Copied";
+        if (copyLabel) {
+          copyLabel.textContent = "Copied";
+        }
         if (statusEl) {
           statusEl.textContent = "Install command copied to clipboard.";
         }
         window.setTimeout(() => {
-          copyBtn.textContent = "Copy";
+          if (copyLabel) {
+            copyLabel.textContent = "Copy";
+          }
         }, 1600);
       });
     });

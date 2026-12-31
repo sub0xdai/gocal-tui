@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>gocal-tui</title>
+  <title>gocal</title>
   <meta
     name="description"
-    content="Local-first terminal calendar and CLI in Go with optional Google Calendar sync."
+    content="local first terminal calendar and cli in go with optional google calendar sync"
   >
   <link rel="icon" type="image/png" href="./logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,26 +23,26 @@
   <link rel="stylesheet" href="./site.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to content</a>
+  <a class="skip-link" href="#main-content">skip to content</a>
 
   <header class="site-header">
     <div class="page-shell header-inner">
       <a class="brand-link" href="./" aria-current="page">
         <img class="brand-mark" src="./logo.png" alt="" width="28" height="28">
-        <span>gocal-tui</span>
+        <span>gocal</span>
       </a>
       <div class="header-actions">
-        <nav class="top-nav" aria-label="Primary">
-          <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui">GitHub</a>
-          <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui/releases">Releases</a>
-          <a class="nav-link" href="./privacy.html">Privacy</a>
+        <nav class="top-nav" aria-label="primary">
+          <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui">github</a>
+          <a class="nav-link" href="https://github.com/sub0xdai/gocal-tui/releases">releases</a>
+          <a class="nav-link" href="./privacy.html">privacy</a>
         </nav>
         <button
           class="btn btn-ghost"
           id="theme-toggle"
           type="button"
           aria-pressed="false"
-          aria-label="Switch to light theme"
+          aria-label="switch to light theme"
         >
           <svg
             class="icon icon-sun"
@@ -66,7 +66,7 @@
           >
             <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" />
           </svg>
-          <span id="theme-label">Light</span>
+          <span id="theme-label">light</span>
         </button>
       </div>
     </div>
@@ -75,15 +75,18 @@
   <main id="main-content" class="page-shell">
     <section class="hero-section grid-expressive" aria-labelledby="hero-heading">
       <div class="hero-copy">
-        <span class="kicker-line">Go &middot; SQLite &middot; Neovim &middot; MIT</span>
-        <h1 class="hero-title" id="hero-heading">Calendar &amp; tasks in your terminal.</h1>
+        <span class="kicker-line">go sqlite neovim mit</span>
+        <h1 class="hero-title" id="hero-heading">
+          <span class="hero-prompt" aria-hidden="true">&gt;</span>calendar and tasks in your
+          terminal<span class="hero-cursor" aria-hidden="true">_</span>
+        </h1>
         <p class="hero-lead">
-          Local-first SQLite. Plain-English quick add. Optional Google Calendar sync.
+          local first sqlite plain english quick add optional google calendar sync
         </p>
 
         <div class="panel-card">
           <div class="panel-bar">
-            <div class="tablist" role="tablist" aria-label="Install method">
+            <div class="tablist" role="tablist" aria-label="install method">
               <button
                 class="tab-btn"
                 id="tab-curl"
@@ -117,7 +120,7 @@
                 <rect x="5.5" y="5.5" width="8" height="8" />
                 <path d="M3.5 10.5H2.5V2.5h8v1" />
               </svg>
-              <span id="copy-label">Copy</span>
+              <span id="copy-label">copy</span>
             </button>
           </div>
           <div
@@ -136,7 +139,7 @@
             class="btn btn-primary"
             href="https://github.com/sub0xdai/gocal-tui/releases"
           >
-            <span>Releases</span>
+            <span>releases</span>
             <svg
               class="icon"
               viewBox="0 0 16 16"
@@ -151,14 +154,14 @@
           <a
             class="btn btn-secondary"
             href="https://github.com/sub0xdai/gocal-tui"
-          >GitHub</a>
+          >github</a>
         </div>
       </div>
 
       <div class="hero-stage">
         <div class="panel-card">
           <div class="panel-bar">
-            <div class="tablist" role="tablist" aria-label="Calendar views">
+            <div class="tablist" role="tablist" aria-label="calendar views">
               <button
                 class="tab-btn"
                 id="tab-agenda"
@@ -168,7 +171,7 @@
                 aria-selected="true"
                 aria-controls="stage-panel"
                 tabindex="0"
-              >1 Day</button>
+              >1 day</button>
               <button
                 class="tab-btn"
                 id="tab-week"
@@ -178,7 +181,7 @@
                 aria-selected="false"
                 aria-controls="stage-panel"
                 tabindex="-1"
-              >2 Week</button>
+              >2 week</button>
               <button
                 class="tab-btn"
                 id="tab-month"
@@ -188,7 +191,7 @@
                 aria-selected="false"
                 aria-controls="stage-panel"
                 tabindex="-1"
-              >3 Month</button>
+              >3 month</button>
             </div>
             <span class="panel-meta">gocal</span>
           </div>
@@ -202,24 +205,24 @@
               class="stage-img"
               id="shot-img"
               src="./screenshots/agenda.png"
-              alt="gocal-tui Day view"
+              alt="gocal day view"
             >
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section-band" id="cli" aria-label="CLI and keybindings">
+    <section class="section-band" id="cli" aria-label="cli and keybindings">
       <div class="grid-productive">
         <div class="pane-primary panel-card">
           <div class="panel-bar">
-            <span class="panel-title">CLI</span>
+            <span class="panel-title">cli</span>
             <span class="panel-meta">shell</span>
           </div>
           <div class="code-list">
             <div class="code-block">
               <span class="cmd-prompt" aria-hidden="true">$</span>
-              <code>gocal quick "Lunch tomorrow 12:30 @Cafe p1 #work"</code>
+              <code>gocal quick "lunch tomorrow 12:30 @cafe p1 #work"</code>
             </div>
             <div class="code-block">
               <span class="cmd-prompt" aria-hidden="true">$</span>
@@ -240,34 +243,34 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Key</th>
-                <th scope="col">Action</th>
+                <th scope="col">key</th>
+                <th scope="col">action</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td class="key-cell">1 / 2 / 3</td>
-                <td>Day / Week / Month</td>
+                <td class="key-cell">1 2 3</td>
+                <td>day week month</td>
               </tr>
               <tr>
                 <td class="key-cell">h j k l</td>
-                <td>Navigate</td>
+                <td>navigate</td>
               </tr>
               <tr>
-                <td class="key-cell">a / e</td>
-                <td>Quick add / edit</td>
+                <td class="key-cell">a e</td>
+                <td>quick add edit</td>
               </tr>
               <tr>
-                <td class="key-cell">E</td>
-                <td>Edit in Neovim</td>
+                <td class="key-cell">shift e</td>
+                <td>edit in neovim</td>
               </tr>
               <tr>
-                <td class="key-cell">x / s</td>
-                <td>Done / Backlog</td>
+                <td class="key-cell">x s</td>
+                <td>done backlog</td>
               </tr>
               <tr>
-                <td class="key-cell">T / r</td>
-                <td>Theme / Sync</td>
+                <td class="key-cell">shift t r</td>
+                <td>theme sync</td>
               </tr>
             </tbody>
           </table>
@@ -279,7 +282,7 @@
   <footer class="site-footer">
     <div class="page-shell footer-inner">
       <div class="footer-meta">
-        <span>gocal-tui &middot; MIT</span>
+        <span>gocal mit</span>
         <a
           class="badge-link"
           href="https://alternativeto.net/software/gocal-tui/about/?utm_source=badge"
@@ -289,36 +292,36 @@
           <img
             class="badge-img badge-dark"
             src="https://alternativeto.net/static/badges/badge-compact-dark.svg"
-            alt="gocal-tui on AlternativeTo"
+            alt="gocal on alternativeto"
             width="114"
             height="39"
           >
           <img
             class="badge-img badge-light"
             src="https://alternativeto.net/static/badges/badge-compact-light.svg"
-            alt="gocal-tui on AlternativeTo"
+            alt="gocal on alternativeto"
             width="114"
             height="39"
           >
         </a>
       </div>
       <div class="footer-links">
-        <a class="footer-link" href="./privacy.html">Privacy</a>
+        <a class="footer-link" href="./privacy.html">privacy</a>
         <a class="footer-link" href="mailto:support@gocal.dev">support@gocal.dev</a>
         <a
           class="footer-link"
           href="https://github.com/sub0xdai/gocal-tui/blob/master/LICENSE"
-        >License</a>
-        <a class="footer-link" href="https://github.com/sub0xdai/gocal-tui">Source</a>
+        >license</a>
+        <a class="footer-link" href="https://github.com/sub0xdai/gocal-tui">source</a>
       </div>
     </div>
   </footer>
 
-  <nav class="bottom-nav" aria-label="Mobile navigation">
-    <a class="bottom-nav-link" href="./" aria-current="page">Home</a>
-    <a class="bottom-nav-link" href="#cli">CLI</a>
-    <a class="bottom-nav-link" href="./privacy.html">Privacy</a>
-    <a class="bottom-nav-link" href="https://github.com/sub0xdai/gocal-tui">GitHub</a>
+  <nav class="bottom-nav" aria-label="mobile navigation">
+    <a class="bottom-nav-link" href="./" aria-current="page">home</a>
+    <a class="bottom-nav-link" href="#cli">cli</a>
+    <a class="bottom-nav-link" href="./privacy.html">privacy</a>
+    <a class="bottom-nav-link" href="https://github.com/sub0xdai/gocal-tui">github</a>
   </nav>
 
   <script src="./site.js"></script>

@@ -23,6 +23,10 @@
     --typography-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
       Monaco, Consolas, monospace;
 
+    --typography-hero-size: 2.5rem;
+    --typography-hero-lh: 3rem;
+    --typography-hero-weight: 600;
+
     --typography-display-size: 2.125rem;
     --typography-display-lh: 2.5rem;
     --typography-display-weight: 600;
@@ -106,6 +110,7 @@
     --color-brand-active: #d4d4d4;
     --color-brand-subtle: #1c1a14;
     --color-brand-foreground: #d9ba73;
+    --color-prompt-accent: #d9ba73;
 
     --color-stroke-subtle: #262626;
     --color-stroke-default: #666666;
@@ -157,6 +162,7 @@
     --color-brand-active: #000000;
     --color-brand-subtle: #f4f4f4;
     --color-brand-foreground: #161616;
+    --color-prompt-accent: #8f6a00;
 
     --color-stroke-subtle: #e0e0e0;
     --color-stroke-default: #737373;

@@ -390,21 +390,52 @@
     align-self: flex-start;
     padding: var(--spacing-xs) var(--spacing-sm);
     background-color: var(--color-surface-secondary);
-    border-left: var(--stroke-indicator) solid var(--color-brand-foreground);
+    border-left: var(--stroke-indicator) solid var(--color-prompt-accent);
     color: var(--color-foreground-secondary);
     font-family: var(--typography-family-mono);
     font-size: var(--typography-caption-size);
     line-height: var(--typography-caption-lh);
     letter-spacing: var(--typography-tracking-wide);
-    text-transform: uppercase;
   }
 
   .hero-title {
+    font-family: var(--typography-family-mono);
     font-size: var(--typography-display-size);
     line-height: var(--typography-display-lh);
-    font-weight: var(--typography-display-weight);
+    font-weight: var(--typography-hero-weight);
     letter-spacing: var(--typography-tracking-tight);
     color: var(--color-foreground-primary);
+  }
+
+  @media (min-width: 840px) {
+    .hero-title {
+      font-size: var(--typography-hero-size);
+      line-height: var(--typography-hero-lh);
+    }
+  }
+
+  .hero-prompt {
+    color: var(--color-prompt-accent);
+    margin-right: var(--spacing-sm);
+    user-select: none;
+  }
+
+  .hero-cursor {
+    display: inline-block;
+    color: var(--color-prompt-accent);
+    animation: cursor-blink 1s steps(1, end) infinite;
+  }
+
+  @keyframes cursor-blink {
+    0%,
+    49% {
+      opacity: 1;
+    }
+
+    50%,
+    100% {
+      opacity: 0;
+    }
   }
 
   .hero-lead {
@@ -484,7 +515,6 @@
     line-height: var(--typography-footnote-lh);
     font-weight: var(--typography-headline-weight);
     letter-spacing: var(--typography-tracking-wide);
-    text-transform: uppercase;
     color: var(--color-foreground-primary);
   }
 
@@ -516,7 +546,7 @@
   }
 
   .cmd-prompt {
-    color: var(--color-brand-foreground);
+    color: var(--color-prompt-accent);
     user-select: none;
     margin-right: var(--spacing-xs);
   }
@@ -581,7 +611,6 @@
     line-height: var(--typography-caption-lh);
     font-weight: var(--typography-headline-weight);
     letter-spacing: var(--typography-tracking-wide);
-    text-transform: uppercase;
     padding: var(--spacing-sm) var(--spacing-md);
     border-bottom: var(--stroke-hairline) solid var(--color-stroke-subtle);
   }
@@ -606,7 +635,7 @@
     font-family: var(--typography-family-mono);
     font-size: var(--typography-code-size);
     line-height: var(--typography-code-lh);
-    color: var(--color-brand-foreground);
+    color: var(--color-prompt-accent);
     font-weight: var(--typography-headline-weight);
     white-space: nowrap;
   }

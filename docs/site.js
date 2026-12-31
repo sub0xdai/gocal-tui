@@ -23,9 +23,9 @@
     }
     const isLight = theme === "light";
     btn.setAttribute("aria-pressed", String(isLight));
-    btn.setAttribute("aria-label", isLight ? "Switch to dark theme" : "Switch to light theme");
+    btn.setAttribute("aria-label", isLight ? "switch to dark theme" : "switch to light theme");
     if (label) {
-      label.textContent = isLight ? "Dark" : "Light";
+      label.textContent = isLight ? "dark" : "light";
     }
   }
 
@@ -107,14 +107,14 @@
       }
       navigator.clipboard.writeText(current).then(() => {
         if (copyLabel) {
-          copyLabel.textContent = "Copied";
+          copyLabel.textContent = "copied";
         }
         if (statusEl) {
-          statusEl.textContent = "Install command copied to clipboard.";
+          statusEl.textContent = "install command copied";
         }
         window.setTimeout(() => {
           if (copyLabel) {
-            copyLabel.textContent = "Copy";
+            copyLabel.textContent = "copy";
           }
         }, 1600);
       });
@@ -129,15 +129,15 @@
     const shots = {
       agenda: {
         src: "./screenshots/agenda.png",
-        alt: "gocal-tui Day view"
+        alt: "gocal day view"
       },
       week: {
         src: "./screenshots/week.png",
-        alt: "gocal-tui Week view"
+        alt: "gocal week view"
       },
       month: {
         src: "./screenshots/month.png",
-        alt: "gocal-tui Month view"
+        alt: "gocal month view"
       }
     };
     wireTablist("[data-shot]", (tab) => {

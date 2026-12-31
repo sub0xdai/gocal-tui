@@ -2,7 +2,7 @@
 
 A fast, standalone local-first terminal calendar and CLI written in Go, with optional Google Calendar sync.
 
-Works 100% locally out of the box backed by SQLite, compiles to a single zero-CGO binary, and syncs incrementally with Google Calendar whenever you choose to connect an account.
+Works 100% locally out of the box backed by SQLite, compiles to a single zero-CGO binary, and syncs with Google Calendar whenever you choose to connect an account.
 
 ## Screenshots
 
@@ -221,6 +221,12 @@ go build ./... && go vet ./... && go test ./...
 ```
 
 Architecture layering and policy rules are enforced in [internal/policy/policy_test.go](internal/policy/policy_test.go).
+
+## Support & Privacy
+
+- Website: https://gocal.dev
+- Privacy Policy: https://gocal.dev/privacy.html
+- Support: support@gocal.dev or [GitHub Issues](https://github.com/sub0xdai/gocal-tui/issues)
 
 ## License
 

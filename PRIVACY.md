@@ -21,4 +21,4 @@ You can disconnect your Google account at any time by revoking `gocal-tui` in yo
 
 ## Contact
 
-For questions or concerns, open an issue at https://github.com/sub0xdai/gocal-tui/issues.
+For questions or concerns, email support@gocal.dev or open an issue at https://github.com/sub0xdai/gocal-tui/issues.
